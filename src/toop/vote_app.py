@@ -49,6 +49,12 @@ CLOCK_SKEW = 60
 PHOTO_SIZE = 480
 MAX_BODY = 1024
 
+# Easter eggs: a player's card gets a little extra on the page. Keyed by
+# Telegram id, since display names change. The page knows each egg by name.
+EASTER_EGGS: dict[int, str] = {
+    1246051367: "tiger",  # Morteza (@mortyz40): the group's «ببر پرنده»
+}
+
 # aiohttp's typed app keys: the bot's shared objects, set by build_app().
 CONN_KEY = web.AppKey("conn", sqlite3.Connection)
 TOKEN_KEY = web.AppKey("token", str)
@@ -150,6 +156,8 @@ def app_state(
     out = {key: state[key] for key in ("p", "n", "d", "e") if key in state}
     if "p" in out:
         out["ph"] = photo_path(out["p"]).is_file()
+        if out["p"] in EASTER_EGGS:
+            out["egg"] = EASTER_EGGS[out["p"]]
     out["left"] = _players_left(conn, voter_id, passed)
     return out
 
