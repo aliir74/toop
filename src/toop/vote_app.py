@@ -75,7 +75,8 @@ def verify_init_data(init_data: str, bot_token: str, now: float | None = None) -
     check = "\n".join(f"{key}={value}" for key, value in sorted(fields.items()))
     secret = hmac.new(b"WebAppData", bot_token.encode(), hashlib.sha256).digest()
     expected = hmac.new(secret, check.encode(), hashlib.sha256).hexdigest()
-    if not hmac.compare_digest(expected, received):
+    # Bytes, not str: compare_digest raises on a non-ASCII str, which would be a 500.
+    if not hmac.compare_digest(expected.encode(), received.encode()):
         return None
     try:
         auth_date = int(fields.get("auth_date", ""))

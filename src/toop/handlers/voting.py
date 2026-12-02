@@ -214,8 +214,13 @@ async def _send_next_prompt(
     # A fresh prompt opens the Mini App when it is set up; the voter can still
     # pick the button card from the same message.
     if edit_message_id is None and settings.VOTE_APP_URL and not use_buttons:
-        await _send_app_launcher(conn, context, chat_id, voter_id)
-        return
+        try:
+            await _send_app_launcher(conn, context, chat_id, voter_id)
+            return
+        except BadRequest as exc:
+            # A bad VOTE_APP_URL (Telegram wants https) must not leave /vote
+            # with nothing: send the button card instead.
+            logger.warning("Mini App button refused, using button card: %s", exc)
     # A new card starts a new pass over the queue, so it forgets earlier ⏭s.
     _passed_players(context, voter_id).clear()
     text = vote_card.card_text(player.display_name, vote_card.EMPTY_PICKS)

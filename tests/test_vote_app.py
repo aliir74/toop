@@ -12,6 +12,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 from PIL import Image
+from telegram.error import BadRequest
 
 from toop import bot, vote_app
 from toop.config import settings
@@ -94,6 +95,7 @@ def test_newer_init_data_fields_are_part_of_the_signature() -> None:
         "auth_date=1&user=%7B%22id%22%3A1%7D",  # no hash
         _init_data() + "0",  # tampered hash
         _init_data().replace("A%22", "B%22"),  # tampered field
+        _init_data().rsplit("hash=", 1)[0] + "hash=%C2%B2",  # non-ASCII hash
     ],
 )
 def test_unsigned_or_tampered_init_data_is_refused(init_data: str) -> None:
@@ -274,6 +276,18 @@ async def test_vote_opens_the_app_when_it_is_set_up(
     first, second = kwargs["reply_markup"].inline_keyboard
     assert first[0].web_app.url == "https://toop.example/"
     assert second[0].callback_data == "v:cb"
+
+
+async def test_a_refused_app_button_falls_back_to_the_star_card(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed(conn)
+    monkeypatch.setattr(settings, "VOTE_APP_URL", "http://not-https.example/")
+    ctx = _ctx(conn)
+    ctx.bot.send_message.side_effect = [BadRequest("Bad Request: inline keyboard button url"), None]
+    await _send_next_prompt(conn, ctx, chat_id=VOTER, voter_id=VOTER)
+    card = ctx.bot.send_message.await_args_list[1].kwargs
+    assert card["reply_markup"].inline_keyboard[0][1].callback_data.startswith("v:c:2:")
 
 
 async def test_use_buttons_turns_the_launcher_into_the_star_card(
