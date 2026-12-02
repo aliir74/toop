@@ -571,8 +571,9 @@ async def test_callback_dk_hides_player_from_every_later_prompt(
             break
         seen.append(text)
         markup = kwargs["reply_markup"]
-        # Score whoever is on screen so the queue advances.
-        data = markup.inline_keyboard[0][0].callback_data
+        # Submit all six for whoever is on screen so the queue advances.
+        submit = markup.inline_keyboard[6][0].callback_data
+        data = submit.rsplit(":", 1)[0] + ":555555"
         await handle_vote_callback(_callback_update(1, data), ctx)
     else:  # pragma: no cover - only trips if the queue never drains
         raise AssertionError("queue never reached the no-prompts state")
