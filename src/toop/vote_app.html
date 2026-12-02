@@ -146,6 +146,7 @@ function slider(i) {
   for (let k = 0; k < 5; k++) track.append(el("div", "seg"));
   row.append(track, el("div", "word"));
   const pick = (x) => {
+    if (busy) return;  // the old card stays on screen while the next one loads
     const r = track.getBoundingClientRect();
     let f = (x - r.left) / r.width;
     if (RTL) f = 1 - f;

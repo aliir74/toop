@@ -111,6 +111,18 @@ async def test_vote_in_group_dms_nudge_to_non_roster_starter(conn: sqlite3.Conne
     ctx.job_queue.run_once.assert_not_called()
 
 
+async def test_vote_in_group_from_a_removed_player_sends_no_card(conn: sqlite3.Connection) -> None:
+    from toop.players import soft_remove_player
+
+    _seed(conn)
+    soft_remove_player(conn, 1)
+    update = _group_update(user_id=1)
+    ctx = _ctx(conn)
+    await handle_vote_command(update, ctx)
+    ctx.bot.send_message.assert_awaited_once_with(chat_id=1, text=GROUP_VOTE_DM_NUDGE)
+    ctx.bot.send_photo.assert_not_called()
+
+
 def _send_message_dm_blocked() -> AsyncMock:
     async def _impl(*_args: object, chat_id: int, **_kwargs: object) -> MagicMock:
         if chat_id > 0:

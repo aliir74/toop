@@ -249,6 +249,7 @@ async def test_photo_is_a_square_jpeg(client: TestClient, photos: Path) -> None:
     resp = await client.get("/api/photo/2", headers=_auth())
     assert resp.status == 200
     assert resp.headers["Content-Type"] == "image/jpeg"
+    assert resp.headers["Cache-Control"] == "no-store"  # removal must take effect at once
     with Image.open(io.BytesIO(await resp.read())) as img:
         assert img.size == (vote_app.PHOTO_SIZE, vote_app.PHOTO_SIZE)
 
@@ -364,6 +365,24 @@ async def test_a_taken_port_does_not_stop_the_bot(
     app = MagicMock(bot_data={"conn": conn})
     await bot._start_vote_app(app)
     assert bot.VOTE_APP_RUNNER not in app.bot_data
+
+
+@pytest.mark.parametrize(("data", "reply"), [("v:cr:2:555555", None), ("v:cn:2", "skip")])
+async def test_star_card_never_confirms_a_dropped_score(
+    conn: sqlite3.Connection, data: str, reply: str | None
+) -> None:
+    _seed(conn)
+    pause_player_pool(conn, 2, datetime.now(UTC) + timedelta(days=7))
+    ctx = _ctx(conn)
+    update = MagicMock()
+    query = update.callback_query
+    query.data, query.from_user.id = data, VOTER
+    query.answer = AsyncMock()
+    query.message.message_id, query.message.chat.id, query.message.photo = 50, VOTER, []
+    await handle_vote_callback(update, ctx)
+    expected = None if reply is None else t("vote.answer_skip")
+    query.answer.assert_awaited_once_with(expected)
+    assert _scores(conn, 2) == {}
 
 
 async def test_bot_serves_the_app_only_when_it_is_set_up(

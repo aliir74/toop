@@ -246,9 +246,7 @@ async def photo(request: web.Request) -> web.Response:
     data = player_photo(player_id) if is_active_player(request.app[CONN_KEY], player_id) else None
     if data is None:
         raise web.HTTPNotFound()
-    return web.Response(
-        body=data, content_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"}
-    )
+    return web.Response(body=data, content_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
 def build_app(

@@ -405,6 +405,10 @@ async def _handle_card_tap(
         request, reply = f"1k:{player_id}", t("vote.answer_dk")
     else:
         request, reply = f"1n:{player_id}", t("vote.answer_skip")
+    # apply_query drops a score or skip for a teammate paused or removed while
+    # the card was open; the answer must not then claim it was recorded.
+    if action != vote_card.NEXT and not is_rateable(conn, player_id):
+        reply = ""
     state = apply_query(conn, voter_id, request, _passed_players(context, voter_id))
     if state is None:
         await query.answer()
@@ -413,7 +417,7 @@ async def _handle_card_tap(
     # ends), so a stale tap meant for the previous teammate is ignored.
     next_player = state.get("p")
     _hold_picks(cards, key, None if next_player is None else int(str(next_player)), None)
-    await query.answer(reply)
+    await query.answer(reply or None)
     await _show_card_state(conn, context, chat_id, message_id, current_is_photo, state)
 
 
@@ -502,7 +506,7 @@ async def _try_dm_voter(
     through on_forbidden, and this returns True.
     """
     try:
-        if _get_player(conn, user_id) is not None:
+        if is_active_player(conn, user_id):
             await _send_next_prompt(
                 conn, context, chat_id=user_id, voter_id=user_id, on_forbidden=on_forbidden
             )
