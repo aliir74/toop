@@ -47,14 +47,14 @@ def parse_picks(raw: str) -> str | None:
     return raw if _PICKS_RE.fullmatch(raw) else None
 
 
+_PICK_RE = re.compile(rf"([0-{len(INDICATORS) - 1}])([1-5])")
+
+
 def parse_pick(raw: str) -> tuple[int, int] | None:
-    """(skill index, score) from a star button's last field, or None."""
-    if len(raw) != 2 or not raw.isdigit():
-        return None
-    index, score = int(raw[0]), int(raw[1])
-    if index >= len(INDICATORS) or not 1 <= score <= 5:
-        return None
-    return index, score
+    """(skill index, score) from a star button's last field, or None. A regex,
+    not isdigit(): isdigit() accepts '²', which int() then rejects."""
+    match = _PICK_RE.fullmatch(raw)
+    return None if match is None else (int(match.group(1)), int(match.group(2)))
 
 
 def is_complete(picks: str) -> bool:

@@ -319,17 +319,22 @@ async def _handle_card_tap(
     chat_id = query.message.chat.id
     message_id = query.message.message_id
     voter_id = query.from_user.id
+    cards = _card_picks(context)
+    key = (chat_id, message_id)
+    held = cards.get(key)
+    if held is not None and held[0] != player_id:
+        # The card already moved on (a second «ثبت» or ⏭ tapped before the
+        # redraw arrived). Acting on it would save or skip the wrong teammate.
+        await query.answer()
+        return
     if action in (vote_card.PICK, vote_card.SUBMIT):
         drawn = vote_card.parse_picks(parts[2]) if len(parts) > 2 else None
         if drawn is None:
             await query.answer()
             return
-        cards = _card_picks(context)
-        key = (chat_id, message_id)
-        held = cards.get(key)
         # The picks in memory win over the ones in the button: the keyboard on
         # screen may predate taps Telegram has not redrawn yet.
-        picks = held[1] if held is not None and held[0] == player_id else drawn
+        picks = held[1] if held is not None and held[1] is not None else drawn
         if action == vote_card.PICK:
             pick = vote_card.parse_pick(parts[3]) if len(parts) > 3 else None
             player = _get_player(conn, player_id)
@@ -337,7 +342,7 @@ async def _handle_card_tap(
                 await query.answer()
                 return
             picks = vote_card.with_pick(picks, *pick)
-            cards[key] = (player_id, picks)
+            _hold_picks(cards, key, player_id, picks)
             await query.answer()
             await _redraw_card(
                 context,
@@ -360,17 +365,36 @@ async def _handle_card_tap(
     if state is None:
         await query.answer()
         return
-    # The card moves on to someone else (or ends), so its picks are done with.
-    _card_picks(context).pop((chat_id, message_id), None)
+    # The card moves on: remember whom it shows now (None once the queue
+    # ends), so a stale tap meant for the previous teammate is ignored.
+    next_player = state.get("p")
+    _hold_picks(cards, key, None if next_player is None else int(str(next_player)), None)
     await query.answer(reply)
     await _show_card_state(conn, context, chat_id, message_id, current_is_photo, state)
 
 
-def _card_picks(context: ContextTypes.DEFAULT_TYPE) -> dict[tuple[int, int], tuple[int, str]]:
-    """{(chat, message): (player, picks)} for star cards being filled in. In
-    memory: a restart forgets it, and the next tap falls back to the picks its
-    button carries. Updates are handled one at a time, so no lock is needed."""
+CARD_MEMORY_MAX = 1000
+
+CardPicks = dict[tuple[int, int], tuple[int | None, str | None]]
+
+
+def _card_picks(context: ContextTypes.DEFAULT_TYPE) -> CardPicks:
+    """{(chat, message): (player shown, picks)} for star cards. picks is None
+    until the first star tap on that teammate. In memory: a restart forgets it,
+    and the next tap falls back to the picks its button carries. Updates are
+    handled one at a time, so no lock is needed."""
     return context.bot_data.setdefault("card_picks", {})
+
+
+def _hold_picks(
+    cards: CardPicks, key: tuple[int, int], player_id: int | None, picks: str | None
+) -> None:
+    """Remember a card's picks, newest last. Abandoned cards are never told
+    apart from live ones, so the oldest entries go once there are too many."""
+    cards.pop(key, None)
+    cards[key] = (player_id, picks)
+    while len(cards) > CARD_MEMORY_MAX:
+        del cards[next(iter(cards))]
 
 
 async def _send_widget_or_card(

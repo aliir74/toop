@@ -9,6 +9,7 @@ from telegram.error import BadRequest
 import toop.handlers.vote_widget as vw
 from toop.config import settings
 from toop.handlers import vote_card as vc
+from toop.handlers import voting
 from toop.handlers.voting import _send_next_prompt, handle_vote_callback
 from toop.i18n import indicator_label_short, score_word, t
 from toop.players import add_player
@@ -175,7 +176,60 @@ async def test_quick_taps_on_a_stale_keyboard_keep_every_pick(conn: sqlite3.Conn
     # Submit from the stale keyboard too: memory wins over the button.
     await handle_vote_callback(_tap("v:cr:2:333333"), ctx)
     assert _scores(conn, 2) == dict(zip(INDICATORS, [5, 4, 3, 3, 3, 3], strict=True))
-    assert ctx.bot_data["card_picks"] == {}
+    # The card now shows Carol, with nothing picked.
+    assert ctx.bot_data["card_picks"] == {(VOTER, 50): (3, None)}
+
+
+async def test_a_second_submit_from_the_stale_keyboard_is_ignored(
+    conn: sqlite3.Connection,
+) -> None:
+    _seed(conn)
+    ctx = _ctx(conn)
+    await handle_vote_callback(_tap("v:c:2:333333:05"), ctx)
+    await handle_vote_callback(_tap("v:c:2:333333:14"), ctx)
+    await handle_vote_callback(_tap("v:cr:2:333333"), ctx)
+    edits = ctx.bot.edit_message_text.await_count
+    duplicate = _tap("v:cr:2:333333")
+    await handle_vote_callback(duplicate, ctx)
+    duplicate.callback_query.answer.assert_awaited_once_with()
+    assert _scores(conn, 2) == dict(zip(INDICATORS, [5, 4, 3, 3, 3, 3], strict=True))
+    assert ctx.bot.edit_message_text.await_count == edits
+
+
+async def test_a_second_skip_does_not_skip_the_next_teammate(conn: sqlite3.Connection) -> None:
+    _seed(conn)
+    ctx = _ctx(conn)
+    await handle_vote_callback(_tap("v:cn:2"), ctx)
+    edits = ctx.bot.edit_message_text.await_count
+    await handle_vote_callback(_tap("v:cn:2"), ctx)
+    # The card stays on Carol instead of ending the queue.
+    assert ctx.bot.edit_message_text.await_count == edits
+    assert vw._passed_players(ctx, VOTER) == {2}
+
+
+async def test_taps_on_a_finished_card_are_ignored(conn: sqlite3.Connection) -> None:
+    add_player(conn, VOTER, "Alice", "alice")
+    add_player(conn, 2, "Bob", "bob")
+    ctx = _ctx(conn)
+    await handle_vote_callback(_tap("v:cr:2:543215"), ctx)
+    assert ctx.bot_data["card_picks"][(VOTER, 50)] == (None, None)
+    late = _tap("v:ck:2")
+    await handle_vote_callback(late, ctx)
+    late.callback_query.answer.assert_awaited_once_with()
+    assert conn.execute("SELECT COUNT(*) FROM score_skips").fetchone()[0] == 0
+
+
+async def test_card_memory_drops_the_oldest_cards(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed(conn)
+    monkeypatch.setattr(voting, "CARD_MEMORY_MAX", 2)
+    ctx = _ctx(conn)
+    for message_id in (1, 2, 3):
+        update = _tap("v:c:2:000000:04")
+        update.callback_query.message.message_id = message_id
+        await handle_vote_callback(update, ctx)
+    assert list(ctx.bot_data["card_picks"]) == [(VOTER, 2), (VOTER, 3)]
 
 
 async def test_after_a_restart_the_button_picks_are_used(conn: sqlite3.Connection) -> None:
@@ -185,14 +239,17 @@ async def test_after_a_restart_the_button_picks_are_used(conn: sqlite3.Connectio
     assert _scores(conn, 2) == dict(zip(INDICATORS, [5, 4, 3, 2, 1, 5], strict=True))
 
 
-async def test_card_memory_ignores_picks_held_for_another_teammate(
+async def test_a_star_tap_meant_for_the_previous_teammate_is_ignored(
     conn: sqlite3.Connection,
 ) -> None:
     _seed(conn)
     ctx = _ctx(conn)
-    ctx.bot_data["card_picks"] = {(VOTER, 50): (3, "555555")}
-    await handle_vote_callback(_tap("v:c:2:000000:04"), ctx)
-    assert ctx.bot_data["card_picks"][(VOTER, 50)] == (2, "400000")
+    ctx.bot_data["card_picks"] = {(VOTER, 50): (3, None)}
+    update = _tap("v:c:2:000000:04")
+    await handle_vote_callback(update, ctx)
+    update.callback_query.answer.assert_awaited_once_with()
+    assert ctx.bot_data["card_picks"][(VOTER, 50)] == (3, None)
+    ctx.bot.edit_message_text.assert_not_awaited()
 
 
 async def test_star_tap_on_a_photo_card_edits_the_caption(conn: sqlite3.Connection) -> None:
@@ -240,6 +297,8 @@ async def test_star_tap_for_a_removed_player_does_nothing(conn: sqlite3.Connecti
         "v:c:2:000000:64",
         "v:c:2:000000:06",
         "v:c:2:000000:0x",
+        "v:c:2:000000:0²",
+        "v:c:2:000000:²1",
     ],
 )
 async def test_malformed_card_taps_are_ignored(conn: sqlite3.Connection, data: str) -> None:
