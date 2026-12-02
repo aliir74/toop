@@ -113,6 +113,14 @@ class Settings(BaseSettings):
     # widgets shows only the card's caption, and widgets work only in the bot's
     # private chat in production. The button flow stays as the fallback.
     VOTE_WIDGET: bool = False
+    # The rating Mini App (toop/vote_app.py): its public HTTPS address, which
+    # /vote's «⭐ امتیاز بده» button opens. Empty turns it off, and /vote sends
+    # the widget or the button card as before. The bot serves the page and its
+    # API on VOTE_APP_PORT; the cloudflared sidecar in docker-compose.yml
+    # carries the public address to it.
+    VOTE_APP_URL: str = ""
+    VOTE_APP_HOST: str = "0.0.0.0"
+    VOTE_APP_PORT: int = Field(default=8080, gt=0, lt=65536)
     # Add a suggested starting lineup (court positions 1-6, two setters opposite
     # each other) under each team in the teams message. See toop/lineup.py.
     LINEUP_SUGGESTION: bool = True

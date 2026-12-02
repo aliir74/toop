@@ -15,6 +15,7 @@ from telegram.ext import (
     filters,
 )
 
+from toop import vote_app
 from toop.commands import menu_commands
 from toop.config import settings
 from toop.db import get_connection, init_db
@@ -113,6 +114,8 @@ async def _register_commands(app: Application) -> None:
 _DEFAULT_EXCLUDED_UPDATES = frozenset(
     {Update.CHAT_MEMBER, Update.MESSAGE_REACTION, Update.MESSAGE_REACTION_COUNT}
 )
+VOTE_APP_RUNNER = "vote_app_runner"
+
 ALLOWED_UPDATES = [u for u in Update.ALL_TYPES if u not in _DEFAULT_EXCLUDED_UPDATES] + [
     "widget_query"
 ]
@@ -144,6 +147,29 @@ def configure_logging(token: str, handlers: list[logging.Handler] | None = None)
         handler.setFormatter(formatter)
 
 
+async def _start_vote_app(app: Application) -> None:
+    """Serve the rating Mini App (toop/vote_app.py) when VOTE_APP_URL is set."""
+    if not settings.VOTE_APP_URL:
+        return
+    web_app = vote_app.build_app(
+        app.bot_data["conn"], settings.BOT_TOKEN, settings.BOT_LANG, app.bot_data
+    )
+    app.bot_data[VOTE_APP_RUNNER] = await vote_app.start_server(
+        web_app, settings.VOTE_APP_HOST, settings.VOTE_APP_PORT
+    )
+
+
+async def _stop_vote_app(app: Application) -> None:
+    runner = app.bot_data.pop(VOTE_APP_RUNNER, None)
+    if runner is not None:
+        await runner.cleanup()
+
+
+async def _post_init(app: Application) -> None:
+    await _register_commands(app)
+    await _start_vote_app(app)
+
+
 def main() -> None:
     """Entry point for the توپ bot."""
     configure_logging(settings.BOT_TOKEN)
@@ -152,7 +178,13 @@ def main() -> None:
     conn = get_connection(settings.DATABASE_PATH)
     init_db(conn)
 
-    app = Application.builder().token(settings.BOT_TOKEN).post_init(_register_commands).build()
+    app = (
+        Application.builder()
+        .token(settings.BOT_TOKEN)
+        .post_init(_post_init)
+        .post_shutdown(_stop_vote_app)
+        .build()
+    )
     app.bot_data["conn"] = conn
     app.bot_data["started_at"] = datetime.now(UTC)
 

@@ -21,6 +21,7 @@ import logging
 import re
 import sqlite3
 import time
+from collections.abc import MutableMapping
 from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
@@ -342,11 +343,16 @@ async def _persist_state(
             logger.warning("editMessageWidgetData %s/%s failed: %s", chat_id, message_id, exc)
 
 
-def _passed_players(context: ContextTypes.DEFAULT_TYPE, voter_id: int) -> set[int]:
-    """Players this voter ⏭-ed since their latest card was sent. In memory: a
-    restart forgets them, which only means a skipped player can come back."""
-    passed: dict[int, set[int]] = context.bot_data.setdefault("widget_passed", {})
+def passed_players(bot_data: MutableMapping[str, Any], voter_id: int) -> set[int]:
+    """Players this voter ⏭-ed since their latest card was sent or the Mini App
+    was opened. In memory: a restart forgets them, which only means a skipped
+    player can come back."""
+    passed: dict[int, set[int]] = bot_data.setdefault("widget_passed", {})
     return passed.setdefault(voter_id, set())
+
+
+def _passed_players(context: ContextTypes.DEFAULT_TYPE, voter_id: int) -> set[int]:
+    return passed_players(context.bot_data, voter_id)
 
 
 async def handle_widget_query(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:

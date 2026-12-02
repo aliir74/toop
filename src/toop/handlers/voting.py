@@ -6,9 +6,11 @@ from collections.abc import Awaitable, Callable
 
 from telegram import (
     CallbackQuery,
+    InlineKeyboardButton,
     InlineKeyboardMarkup,
     Update,
     User,
+    WebAppInfo,
 )
 from telegram.constants import ChatType, ParseMode
 from telegram.error import BadRequest, Forbidden, TelegramError
@@ -31,11 +33,14 @@ from toop.voting_queue import (
     record_score,
     record_skip,
     select_next_score_target,
+    select_score_targets,
 )
 
 logger = logging.getLogger(__name__)
 
 CALLBACK_PREFIX = "v:"
+# «با دکمه‌ها» under the Mini App button: rate with the button card instead.
+BUTTONS_ACTION = "cb"
 GROUP_VOTE_NUDGE_TTL = 10  # seconds before the transient group nudge is deleted
 
 # Short ASCII codes for callback_data (Telegram's 64-byte limit + long Persian).
@@ -189,6 +194,7 @@ async def _send_next_prompt(
     current_is_photo: bool = False,
     require_other_player: bool = False,
     on_forbidden: Callable[[], Awaitable[None]] | None = None,
+    use_buttons: bool = False,
 ) -> None:
     target = select_next_score_target(conn, voter_id, exclude_player=exclude_player)
     # ⏭ on the only player left would hand back the same card. Treat it as the
@@ -204,6 +210,11 @@ async def _send_next_prompt(
         # NOT vote.no_prompts: this is an error path, and that string now promises
         # "I'll ask again later as you all play together more", which reads wrong here.
         await context.bot.send_message(chat_id=chat_id, text=t("vote.target_missing"))
+        return
+    # A fresh prompt opens the Mini App when it is set up; the voter can still
+    # pick the button card from the same message.
+    if edit_message_id is None and settings.VOTE_APP_URL and not use_buttons:
+        await _send_app_launcher(conn, context, chat_id, voter_id)
         return
     # A new card starts a new pass over the queue, so it forgets earlier ⏭s.
     _passed_players(context, voter_id).clear()
@@ -225,6 +236,32 @@ async def _send_next_prompt(
         text,
         keyboard,
         player.photo_file_id,
+    )
+
+
+async def _send_app_launcher(
+    conn: sqlite3.Connection, context: ContextTypes.DEFAULT_TYPE, chat_id: int, voter_id: int
+) -> None:
+    """One message that opens the rating Mini App, with «با دکمه‌ها» for a voter
+    whose Telegram can't open it. A Mini App button works only in a private
+    chat, which is the only place a rating prompt is ever sent."""
+    count = len({target.player_id for target in select_score_targets(conn, voter_id, limit=-1)})
+    keyboard = InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton(
+                    t("vote.app_open"), web_app=WebAppInfo(url=settings.VOTE_APP_URL)
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    t("vote.app_buttons"), callback_data=f"{CALLBACK_PREFIX}{BUTTONS_ACTION}"
+                )
+            ],
+        ]
+    )
+    await context.bot.send_message(
+        chat_id=chat_id, text=t("vote.app_prompt", count=count), reply_markup=keyboard
     )
 
 
@@ -533,6 +570,19 @@ async def handle_vote_callback(update: Update, context: ContextTypes.DEFAULT_TYP
     action = parts[0]
     if action in vote_card.CARD_ACTIONS:
         await _handle_card_tap(conn, context, query, parts, current_is_photo)
+        return
+    if action == BUTTONS_ACTION:
+        # The launcher turns into the first button card.
+        await query.answer()
+        await _send_next_prompt(
+            conn,
+            context,
+            chat_id=chat_id,
+            voter_id=voter_id,
+            edit_message_id=message_id,
+            current_is_photo=current_is_photo,
+            use_buttons=True,
+        )
         return
     active = get_active_session(conn)
     session_id = active.id if active else None

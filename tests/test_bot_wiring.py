@@ -30,9 +30,10 @@ def patched_main(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     mock_app = MagicMock()
     mock_app.bot_data = {}
     fake_application = MagicMock()
-    # builder().token().post_init().build() returns the mock app.
+    # builder().token().post_init().post_shutdown().build() returns the mock app.
     builder = fake_application.builder.return_value
-    builder.token.return_value.post_init.return_value.build.return_value = mock_app
+    chain = builder.token.return_value.post_init.return_value
+    chain.post_shutdown.return_value.build.return_value = mock_app
     monkeypatch.setattr(bot, "Application", fake_application)
     mock_app._builder = builder
     return mock_app
@@ -62,8 +63,11 @@ def test_main_registers_all_handlers_and_schedules_snapshot(
     assert days_by_name["revote_nudge"] == (2,)
     assert "conn" in mock_app.bot_data
     assert "started_at" in mock_app.bot_data
-    # The command-registration hook is wired via post_init.
-    mock_app._builder.token.return_value.post_init.assert_called_once_with(bot._register_commands)
+    # Command registration and the Mini App server start in post_init and stop
+    # in post_shutdown.
+    chain = mock_app._builder.token.return_value
+    chain.post_init.assert_called_once_with(bot._post_init)
+    chain.post_init.return_value.post_shutdown.assert_called_once_with(bot._stop_vote_app)
     mock_app.run_polling.assert_called_once()
 
 
