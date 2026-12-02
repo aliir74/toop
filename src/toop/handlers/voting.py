@@ -30,6 +30,8 @@ from toop.i18n import t
 from toop.players import Player, sync_player_username
 from toop.sessions import get_active_session
 from toop.voting_queue import (
+    is_active_player,
+    is_rateable,
     record_score,
     record_skip,
     select_next_score_target,
@@ -551,7 +553,7 @@ async def handle_vote_command(update: Update, context: ContextTypes.DEFAULT_TYPE
         if not dm_sent:
             await _post_transient_group_nudge(context, chat.id, user, context.bot.username)
         return
-    if _get_player(conn, user.id) is None:
+    if not is_active_player(conn, user.id):
         await message.reply_text(t("vote.not_on_roster"))
         return
     await _send_next_prompt(conn, context, chat_id=chat.id, voter_id=user.id)
@@ -577,8 +579,11 @@ async def handle_vote_callback(update: Update, context: ContextTypes.DEFAULT_TYP
         await _handle_card_tap(conn, context, query, parts, current_is_photo)
         return
     if action == BUTTONS_ACTION:
-        # The launcher turns into the first button card.
+        # The launcher turns into the first button card. callback_data comes
+        # from the client, so check it came from a voter's own private chat.
         await query.answer()
+        if query.message.chat.type != ChatType.PRIVATE or not is_active_player(conn, voter_id):
+            return
         await _send_next_prompt(
             conn,
             context,
@@ -624,7 +629,11 @@ async def handle_vote_callback(update: Update, context: ContextTypes.DEFAULT_TYP
             await query.answer()
             return
         indicator = CODE_INDICATOR.get(parts[2])
-        if indicator is None:
+        if (
+            indicator is None
+            or not is_active_player(conn, voter_id)
+            or not is_rateable(conn, player_id)
+        ):
             await query.answer()
             return
         if action == "dk":

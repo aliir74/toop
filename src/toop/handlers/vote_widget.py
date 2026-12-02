@@ -36,7 +36,13 @@ from toop.i18n import indicator_label, score_word, t
 from toop.photos import photo_path
 from toop.rating import INDICATORS
 from toop.sessions import get_active_session
-from toop.voting_queue import record_score, record_skip, select_score_targets
+from toop.voting_queue import (
+    is_active_player,
+    is_rateable,
+    record_score,
+    record_skip,
+    select_score_targets,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -211,7 +217,7 @@ def apply_query(
     `data` is untrusted: the voter comes only from Telegram's `from`. `passed`
     collects the players this voter ⏭-ed, and is updated in place."""
     passed = set() if passed is None else passed
-    if _player_name(conn, voter_id) is None:
+    if not is_active_player(conn, voter_id):
         return None
     match = _QUERY_RE.fullmatch(data)
     if match is None:
@@ -220,8 +226,9 @@ def apply_query(
     if player_id == voter_id:
         return None
     name = _player_name(conn, player_id)
-    if name is None:
-        # The player left the roster while their card was on screen.
+    if name is None or not is_rateable(conn, player_id):
+        # The player left the roster, or was paused, while their card was on
+        # screen: record nothing and move on.
         return next_state(conn, voter_id, player_id, require_other=True, passed=passed)
     if action == "r":
         if digits is None:

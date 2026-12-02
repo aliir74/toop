@@ -48,6 +48,26 @@ _RATEABLE_CTE = """
       AND (pool_paused_until IS NULL OR pool_paused_until <= CURRENT_TIMESTAMP)
 """
 
+
+def is_active_player(conn: sqlite3.Connection, telegram_id: int) -> bool:
+    """On the roster: a row that /remove_player has not soft-removed. Only these
+    may vote, through any card or the Mini App."""
+    row = conn.execute(
+        "SELECT 1 FROM players WHERE telegram_id=? AND active=1", (telegram_id,)
+    ).fetchone()
+    return row is not None
+
+
+def is_rateable(conn: sqlite3.Connection, telegram_id: int) -> bool:
+    """Whether a player may be scored right now (the same rule as the queue):
+    a card that was on screen when the admin paused or removed them must not
+    still record a score."""
+    row = conn.execute(
+        f"SELECT 1 FROM ({_RATEABLE_CTE}) WHERE telegram_id=?", (telegram_id,)
+    ).fetchone()
+    return row is not None
+
+
 _INDICATORS_CTE = """
     VALUES ('attack'), ('receive'), ('block'), ('setting'), ('serve'), ('positioning')
 """

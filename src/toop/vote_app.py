@@ -37,7 +37,7 @@ from toop.handlers.vote_widget import apply_query, next_state, passed_players
 from toop.i18n import indicator_label_short, score_word, t
 from toop.photos import photo_path
 from toop.rating import INDICATORS
-from toop.voting_queue import select_score_targets
+from toop.voting_queue import is_active_player, select_score_targets
 
 logger = logging.getLogger(__name__)
 
@@ -181,11 +181,6 @@ def player_photo(telegram_id: int) -> bytes | None:
     return data
 
 
-def _is_player(conn: sqlite3.Connection, telegram_id: int) -> bool:
-    row = conn.execute("SELECT 1 FROM players WHERE telegram_id=?", (telegram_id,)).fetchone()
-    return row is not None
-
-
 def _voter(request: web.Request) -> int:
     """The voter from the `Authorization: tma <initData>` header. 401 when the
     data is not Telegram's, 403 when the user is not on the roster."""
@@ -195,7 +190,7 @@ def _voter(request: web.Request) -> int:
     )
     if voter_id is None:
         raise web.HTTPUnauthorized()
-    if not _is_player(request.app[CONN_KEY], voter_id):
+    if not is_active_player(request.app[CONN_KEY], voter_id):
         raise web.HTTPForbidden()
     return voter_id
 
@@ -242,13 +237,13 @@ async def act(request: web.Request) -> web.Response:
 
 
 async def photo(request: web.Request) -> web.Response:
-    """A teammate's photo, only for voters on the roster and only of players on it."""
+    """A teammate's photo, only for active players and only of active players."""
     _voter(request)
     try:
         player_id = int(request.match_info["player"])
     except ValueError:
         raise web.HTTPNotFound() from None
-    data = player_photo(player_id) if _is_player(request.app[CONN_KEY], player_id) else None
+    data = player_photo(player_id) if is_active_player(request.app[CONN_KEY], player_id) else None
     if data is None:
         raise web.HTTPNotFound()
     return web.Response(

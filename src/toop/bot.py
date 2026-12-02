@@ -154,9 +154,13 @@ async def _start_vote_app(app: Application) -> None:
     web_app = vote_app.build_app(
         app.bot_data["conn"], settings.BOT_TOKEN, settings.BOT_LANG, app.bot_data
     )
-    app.bot_data[VOTE_APP_RUNNER] = await vote_app.start_server(
-        web_app, settings.VOTE_APP_HOST, settings.VOTE_APP_PORT
-    )
+    try:
+        app.bot_data[VOTE_APP_RUNNER] = await vote_app.start_server(
+            web_app, settings.VOTE_APP_HOST, settings.VOTE_APP_PORT
+        )
+    except OSError as exc:
+        # A taken port must not stop the bot: /vote's «با دکمه‌ها» still works.
+        logger.error("vote app could not start on port %s: %s", settings.VOTE_APP_PORT, exc)
 
 
 async def _stop_vote_app(app: Application) -> None:

@@ -175,7 +175,8 @@ function swipe(card, head) {
     if (dx > 90) submit(); else if (dx < -90) act("n");
   };
   head.addEventListener("pointerup", end);
-  head.addEventListener("pointercancel", end);
+  // An interrupted gesture (a call, a system swipe) only snaps the card back.
+  head.addEventListener("pointercancel", () => { dx = 0; end(); });
 }
 
 function submit() {
@@ -207,12 +208,16 @@ async function act(kind) {
 }
 
 async function show(next) {
-  state = next; busy = false;
+  // Stay busy until the new card is on screen: the old card's buttons must not
+  // act on a teammate the voter has not seen yet.
+  busy = true;
+  state = next;
   if (next.d) toast(fill(CFG.t.saved, "name", next.d));
   if (next.e) {
     const skipped = next.e === 2;
     message(skipped ? "👋" : "🏐", skipped ? CFG.t.skipTitle : CFG.t.endTitle, skipped ? CFG.t.skipBody : CFG.t.endBody, true);
     haptic("notificationOccurred", "success");
+    busy = false;
     return;
   }
   picks = new Array(N).fill(0);
@@ -240,6 +245,7 @@ async function show(next) {
   paintSubmit();
   swipe(card, head);
   requestAnimationFrame(() => requestAnimationFrame(() => card.classList.remove("enter")));
+  busy = false;
 }
 
 async function boot() {

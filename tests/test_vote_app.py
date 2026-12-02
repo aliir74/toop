@@ -5,6 +5,7 @@ import json
 import sqlite3
 import time
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
@@ -19,7 +20,7 @@ from toop.config import settings
 from toop.handlers import voting
 from toop.handlers.voting import _send_next_prompt, handle_vote_callback
 from toop.i18n import t
-from toop.players import add_player
+from toop.players import add_player, pause_player_pool, soft_remove_player
 from toop.rating import INDICATORS
 
 TOKEN = "123456:TEST-token"
@@ -166,6 +167,30 @@ async def test_api_is_for_players_on_the_roster(client: TestClient) -> None:
     assert (await client.post("/api/start", headers=_auth(77))).status == 403
 
 
+async def test_a_removed_player_loses_access(client: TestClient, conn: sqlite3.Connection) -> None:
+    soft_remove_player(conn, VOTER)
+    assert (await client.post("/api/start", headers=_auth())).status == 403
+
+
+async def test_no_photo_of_a_removed_player(
+    client: TestClient, conn: sqlite3.Connection, photos: Path
+) -> None:
+    _jpeg(photos / "2.jpg")
+    soft_remove_player(conn, 2)
+    assert (await client.get("/api/photo/2", headers=_auth())).status == 404
+
+
+async def test_a_card_left_open_on_a_paused_player_records_nothing(
+    client: TestClient, conn: sqlite3.Connection
+) -> None:
+    pause_player_pool(conn, 2, datetime.now(UTC) + timedelta(days=7))
+    for q in ("1r:2:555555", "1k:2"):
+        body = await (await client.post("/api/act", headers=_auth(), json={"q": q})).json()
+        assert body["p"] == 3
+    assert _scores(conn, 2) == {}
+    assert conn.execute("SELECT COUNT(*) FROM score_skips").fetchone()[0] == 0
+
+
 async def test_start_shows_the_first_teammate(client: TestClient, photos: Path) -> None:
     _jpeg(photos / "2.jpg")
     body = await (await client.post("/api/start", headers=_auth())).json()
@@ -301,12 +326,44 @@ async def test_use_buttons_turns_the_launcher_into_the_star_card(
     query.data, query.from_user.id = "v:cb", VOTER
     query.answer = AsyncMock()
     query.message.message_id, query.message.chat.id, query.message.photo = 50, VOTER, []
+    query.message.chat.type = "private"
     await handle_vote_callback(update, ctx)
     query.answer.assert_awaited_once()
     kwargs = ctx.bot.edit_message_text.await_args.kwargs
     assert kwargs["message_id"] == 50
     assert kwargs["reply_markup"].inline_keyboard[0][1].callback_data.startswith("v:c:2:")
     assert voting.settings.VOTE_APP_URL  # the app stays on; only this card uses buttons
+
+
+@pytest.mark.parametrize("case", ["group", "removed"])
+async def test_use_buttons_is_ignored_outside_a_voters_private_chat(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    _seed(conn)
+    if case == "removed":
+        soft_remove_player(conn, VOTER)
+    ctx = _ctx(conn)
+    update = MagicMock()
+    query = update.callback_query
+    query.data, query.from_user.id = "v:cb", VOTER
+    query.answer = AsyncMock()
+    query.message.message_id, query.message.photo = 50, []
+    query.message.chat.id = -100 if case == "group" else VOTER
+    query.message.chat.type = "group" if case == "group" else "private"
+    await handle_vote_callback(update, ctx)
+    query.answer.assert_awaited_once()
+    ctx.bot.edit_message_text.assert_not_called()
+    ctx.bot.send_message.assert_not_called()
+
+
+async def test_a_taken_port_does_not_stop_the_bot(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(vote_app, "start_server", AsyncMock(side_effect=OSError("in use")))
+    monkeypatch.setattr(settings, "VOTE_APP_URL", "https://toop.example/")
+    app = MagicMock(bot_data={"conn": conn})
+    await bot._start_vote_app(app)
+    assert bot.VOTE_APP_RUNNER not in app.bot_data
 
 
 async def test_bot_serves_the_app_only_when_it_is_set_up(
