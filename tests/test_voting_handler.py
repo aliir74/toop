@@ -111,6 +111,18 @@ async def test_vote_in_group_dms_nudge_to_non_roster_starter(conn: sqlite3.Conne
     ctx.job_queue.run_once.assert_not_called()
 
 
+async def test_vote_in_group_from_a_removed_player_sends_no_card(conn: sqlite3.Connection) -> None:
+    from toop.players import soft_remove_player
+
+    _seed(conn)
+    soft_remove_player(conn, 1)
+    update = _group_update(user_id=1)
+    ctx = _ctx(conn)
+    await handle_vote_command(update, ctx)
+    ctx.bot.send_message.assert_awaited_once_with(chat_id=1, text=GROUP_VOTE_DM_NUDGE)
+    ctx.bot.send_photo.assert_not_called()
+
+
 def _send_message_dm_blocked() -> AsyncMock:
     async def _impl(*_args: object, chat_id: int, **_kwargs: object) -> MagicMock:
         if chat_id > 0:
@@ -298,9 +310,27 @@ async def test_callback_score_bad_indicator_code(conn: sqlite3.Connection) -> No
 
 
 async def test_callback_score_non_int_score(conn: sqlite3.Connection) -> None:
+    _seed(conn)
     update = _callback_update(user_id=1, data="v:s:2:atk:x")
     await handle_vote_callback(update, _ctx(conn))
     update.callback_query.answer.assert_awaited()
+
+
+@pytest.mark.parametrize("data", ["v:s:2:atk:5", "v:dk:2:atk"])
+async def test_old_card_taps_record_nothing_for_a_paused_player_or_removed_voter(
+    conn: sqlite3.Connection, data: str
+) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from toop.players import pause_player_pool, soft_remove_player
+
+    _seed(conn)
+    pause_player_pool(conn, 2, datetime.now(UTC) + timedelta(days=7))
+    await handle_vote_callback(_callback_update(user_id=1, data=data), _ctx(conn))
+    soft_remove_player(conn, 3)
+    await handle_vote_callback(_callback_update(user_id=3, data="v:s:1:atk:5"), _ctx(conn))
+    assert conn.execute("SELECT COUNT(*) AS n FROM scores").fetchone()["n"] == 0
+    assert conn.execute("SELECT COUNT(*) AS n FROM score_skips").fetchone()["n"] == 0
 
 
 async def test_callback_score_out_of_range(conn: sqlite3.Connection) -> None:

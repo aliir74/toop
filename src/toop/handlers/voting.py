@@ -6,9 +6,11 @@ from collections.abc import Awaitable, Callable
 
 from telegram import (
     CallbackQuery,
+    InlineKeyboardButton,
     InlineKeyboardMarkup,
     Update,
     User,
+    WebAppInfo,
 )
 from telegram.constants import ChatType, ParseMode
 from telegram.error import BadRequest, Forbidden, TelegramError
@@ -28,14 +30,19 @@ from toop.i18n import t
 from toop.players import Player, sync_player_username
 from toop.sessions import get_active_session
 from toop.voting_queue import (
+    is_active_player,
+    is_rateable,
     record_score,
     record_skip,
     select_next_score_target,
+    select_score_targets,
 )
 
 logger = logging.getLogger(__name__)
 
 CALLBACK_PREFIX = "v:"
+# «با دکمه‌ها» under the Mini App button: rate with the button card instead.
+BUTTONS_ACTION = "cb"
 GROUP_VOTE_NUDGE_TTL = 10  # seconds before the transient group nudge is deleted
 
 # Short ASCII codes for callback_data (Telegram's 64-byte limit + long Persian).
@@ -189,6 +196,7 @@ async def _send_next_prompt(
     current_is_photo: bool = False,
     require_other_player: bool = False,
     on_forbidden: Callable[[], Awaitable[None]] | None = None,
+    use_buttons: bool = False,
 ) -> None:
     target = select_next_score_target(conn, voter_id, exclude_player=exclude_player)
     # ⏭ on the only player left would hand back the same card. Treat it as the
@@ -205,6 +213,16 @@ async def _send_next_prompt(
         # "I'll ask again later as you all play together more", which reads wrong here.
         await context.bot.send_message(chat_id=chat_id, text=t("vote.target_missing"))
         return
+    # A fresh prompt opens the Mini App when it is set up; the voter can still
+    # pick the button card from the same message.
+    if edit_message_id is None and settings.VOTE_APP_URL and not use_buttons:
+        try:
+            await _send_app_launcher(conn, context, chat_id, voter_id)
+            return
+        except BadRequest as exc:
+            # A bad VOTE_APP_URL (Telegram wants https) must not leave /vote
+            # with nothing: send the button card instead.
+            logger.warning("Mini App button refused, using button card: %s", exc)
     # A new card starts a new pass over the queue, so it forgets earlier ⏭s.
     _passed_players(context, voter_id).clear()
     text = vote_card.card_text(player.display_name, vote_card.EMPTY_PICKS)
@@ -225,6 +243,32 @@ async def _send_next_prompt(
         text,
         keyboard,
         player.photo_file_id,
+    )
+
+
+async def _send_app_launcher(
+    conn: sqlite3.Connection, context: ContextTypes.DEFAULT_TYPE, chat_id: int, voter_id: int
+) -> None:
+    """One message that opens the rating Mini App, with «با دکمه‌ها» for a voter
+    whose Telegram can't open it. A Mini App button works only in a private
+    chat, which is the only place a rating prompt is ever sent."""
+    count = len({target.player_id for target in select_score_targets(conn, voter_id, limit=-1)})
+    keyboard = InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton(
+                    t("vote.app_open"), web_app=WebAppInfo(url=settings.VOTE_APP_URL)
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    t("vote.app_buttons"), callback_data=f"{CALLBACK_PREFIX}{BUTTONS_ACTION}"
+                )
+            ],
+        ]
+    )
+    await context.bot.send_message(
+        chat_id=chat_id, text=t("vote.app_prompt", count=count), reply_markup=keyboard
     )
 
 
@@ -361,6 +405,10 @@ async def _handle_card_tap(
         request, reply = f"1k:{player_id}", t("vote.answer_dk")
     else:
         request, reply = f"1n:{player_id}", t("vote.answer_skip")
+    # apply_query drops a score or skip for a teammate paused or removed while
+    # the card was open; the answer must not then claim it was recorded.
+    if action != vote_card.NEXT and not is_rateable(conn, player_id):
+        reply = ""
     state = apply_query(conn, voter_id, request, _passed_players(context, voter_id))
     if state is None:
         await query.answer()
@@ -369,7 +417,7 @@ async def _handle_card_tap(
     # ends), so a stale tap meant for the previous teammate is ignored.
     next_player = state.get("p")
     _hold_picks(cards, key, None if next_player is None else int(str(next_player)), None)
-    await query.answer(reply)
+    await query.answer(reply or None)
     await _show_card_state(conn, context, chat_id, message_id, current_is_photo, state)
 
 
@@ -458,7 +506,7 @@ async def _try_dm_voter(
     through on_forbidden, and this returns True.
     """
     try:
-        if _get_player(conn, user_id) is not None:
+        if is_active_player(conn, user_id):
             await _send_next_prompt(
                 conn, context, chat_id=user_id, voter_id=user_id, on_forbidden=on_forbidden
             )
@@ -509,7 +557,7 @@ async def handle_vote_command(update: Update, context: ContextTypes.DEFAULT_TYPE
         if not dm_sent:
             await _post_transient_group_nudge(context, chat.id, user, context.bot.username)
         return
-    if _get_player(conn, user.id) is None:
+    if not is_active_player(conn, user.id):
         await message.reply_text(t("vote.not_on_roster"))
         return
     await _send_next_prompt(conn, context, chat_id=chat.id, voter_id=user.id)
@@ -533,6 +581,22 @@ async def handle_vote_callback(update: Update, context: ContextTypes.DEFAULT_TYP
     action = parts[0]
     if action in vote_card.CARD_ACTIONS:
         await _handle_card_tap(conn, context, query, parts, current_is_photo)
+        return
+    if action == BUTTONS_ACTION:
+        # The launcher turns into the first button card. callback_data comes
+        # from the client, so check it came from a voter's own private chat.
+        await query.answer()
+        if query.message.chat.type != ChatType.PRIVATE or not is_active_player(conn, voter_id):
+            return
+        await _send_next_prompt(
+            conn,
+            context,
+            chat_id=chat_id,
+            voter_id=voter_id,
+            edit_message_id=message_id,
+            current_is_photo=current_is_photo,
+            use_buttons=True,
+        )
         return
     active = get_active_session(conn)
     session_id = active.id if active else None
@@ -569,7 +633,11 @@ async def handle_vote_callback(update: Update, context: ContextTypes.DEFAULT_TYP
             await query.answer()
             return
         indicator = CODE_INDICATOR.get(parts[2])
-        if indicator is None:
+        if (
+            indicator is None
+            or not is_active_player(conn, voter_id)
+            or not is_rateable(conn, player_id)
+        ):
             await query.answer()
             return
         if action == "dk":

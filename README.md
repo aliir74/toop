@@ -18,6 +18,25 @@ Telegram bot for managing a weekly 6v6 volleyball group: peer-rated player skill
 4. Bot snapshots ratings + the poll's attendees, suggests balanced teams by exhaustively minimising the weighted sum of *squared* per-skill gaps (see [`docs/algorithm/`](docs/algorithm/README.md))
 5. Admin reviews, optionally swaps; if attendance later drifts the bot DMs the admin to fix it with `/change_player`; admin publishes teams to group chat
 
+## Rating Mini App (`VOTE_APP_URL`)
+
+With `VOTE_APP_URL` set, `/vote` sends one message with «⭐ امتیاز بده», which opens a
+Telegram Mini App: a deck of teammate cards, each with the teammate's photo and a 1-5
+slider per skill. Swipe the card right (or tap ✅) to save all six, left (or ⏭) to skip;
+🤷 hides the teammate as in the chat flow. «با دکمه‌ها» under the same message turns it
+into the button card below, for a Telegram app that can't open Mini Apps.
+
+The bot serves the page and its small API itself (`toop/vote_app.py`, port
+`VOTE_APP_PORT`). Each request carries Telegram's signed `initData`, checked with the
+bot token, so the voter can't be faked; actions go through the widget's `apply_query`,
+so scores, skips and the end card match the chat flow. Photos are served only to
+roster members, and only of roster players.
+
+Hosting: the `tunnel` service in `docker-compose.yml` (a Cloudflare Tunnel) carries
+the public hostname to the bot, so the VPS opens no port. Set `COMPOSE_PROFILES=vote-app`,
+`CF_TUNNEL_TOKEN` and `VOTE_APP_URL` in `.env`. Mini App buttons work in private chats
+only, which is where `/vote` always answers.
+
 ## Rating card
 
 `/vote` sends one card per teammate: six rows of «skill ☆☆☆☆☆» made of inline

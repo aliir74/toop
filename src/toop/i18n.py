@@ -184,6 +184,16 @@ def _fa() -> dict[str, str]:
         "vote.widget_fast": "یه کم آروم‌تر 🙂",
         "vote.widget_error": "یه مشکلی پیش اومد، دوباره بزن",
         "vote.widget_caption": "کارت امتیازدهی رو نمی‌بینی؟ تلگرامت رو به‌روز کن.",
+        "vote.app_prompt": "{count} هم‌تیمی منتظر امتیاز تو هستن.",
+        "vote.app_open": "⭐ امتیاز بده",
+        "vote.app_buttons": "با دکمه‌ها",
+        "vote.app_hint": (
+            "به هر مهارت از ۱ تا ۵ بده. کارت رو به راست بکش تا ثبت شه، به چپ تا رد شه."
+        ),
+        "vote.app_left": "{count} نفر مونده",
+        "vote.app_incomplete": "اول به هر شش مهارت امتیاز بده",
+        "vote.app_close": "بستن",
+        "vote.app_outside": "این صفحه رو از دکمه‌ی «⭐ امتیاز بده» توی تلگرام باز کن.",
         "vote.not_on_roster": "هنوز در فهرست نیستی — از ادمین بخواه اضافه‌ات کند.",
         "vote.nudge_none": "هنوز هیچ بازیکنی در فهرست نیست.",
         "vote.nudge_header": (
@@ -585,6 +595,14 @@ def _en() -> dict[str, str]:
         "vote.widget_fast": "Slow down a little 🙂",
         "vote.widget_error": "Something went wrong, tap again",
         "vote.widget_caption": "Can't see the rating card? Update Telegram.",
+        "vote.app_prompt": "{count} teammates are waiting for your rating.",
+        "vote.app_open": "⭐ Rate",
+        "vote.app_buttons": "Use buttons",
+        "vote.app_hint": "Give each skill 1 to 5. Swipe the card right to save, left to skip.",
+        "vote.app_left": "{count} left",
+        "vote.app_incomplete": "Rate all six skills first",
+        "vote.app_close": "Close",
+        "vote.app_outside": "Open this page from the «⭐ Rate» button in Telegram.",
         "vote.not_on_roster": "You're not on the roster yet — ask the admin to add you.",
         "vote.nudge_none": "No players on the roster yet.",
         "vote.nudge_header": (

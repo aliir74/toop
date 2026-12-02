@@ -8,3 +8,17 @@ services:
     volumes:
       - ./data:/app/data
     restart: unless-stopped
+
+  # Carries VOTE_APP_URL (the rating Mini App) to the bot's port 8080 through a
+  # Cloudflare Tunnel, so the VPS opens no port and needs no certificate. Off
+  # unless .env sets COMPOSE_PROFILES=vote-app and CF_TUNNEL_TOKEN.
+  tunnel:
+    image: cloudflare/cloudflared:2026.11.2
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CF_TUNNEL_TOKEN:-}
+    depends_on:
+      - bot
+    restart: unless-stopped
+    profiles:
+      - vote-app

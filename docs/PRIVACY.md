@@ -76,6 +76,18 @@ clause. The closest is `refill_queue` which LEFT JOINs `vote_aggregates` on
 (pair, axis) and uses `answered_prompts` only in a `NOT EXISTS` subquery on
 the same (pair, axis) tuple — the subquery never surfaces voter rows.
 
+## Rating Mini App (added 2026-12-02)
+
+`src/toop/vote_app.py` serves the rating deck over HTTPS through a Cloudflare Tunnel.
+
+| What | Privacy check |
+| --- | --- |
+| Who is voting | Taken only from Telegram's signed `initData` (HMAC with the bot token, at most a day old). The request body never names the voter. Non-roster users get 403. |
+| What it returns | The next teammate's id, display name, a has-photo flag, and how many teammates are left. Never a score, another voter's activity, or a rating. |
+| Writes | `apply_query` → `record_score` / `record_skip`, the same paths as the chat card. |
+| Photos | A roster player's `/set_photo` backup, to roster members only. |
+| Transit | Cloudflare terminates TLS for the tunnel, so names and photos pass through Cloudflare in the clear on its edge. Scores sent by the page do too. |
+
 ## Logs / observability
 
 | Surface | Privacy check |
