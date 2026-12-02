@@ -197,6 +197,22 @@ async def test_start_shows_the_first_teammate(client: TestClient, photos: Path) 
     assert body == {"p": 2, "n": "Bob", "ph": True, "left": 2}
 
 
+async def test_an_easter_egg_rides_on_its_players_card(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(vote_app, "EASTER_EGGS", {2: "tiger"})
+    first = await (await client.post("/api/start", headers=_auth())).json()
+    assert first["p"] == 2 and first["egg"] == "tiger"
+    nxt = await (await client.post("/api/act", headers=_auth(), json={"q": "1n:2"})).json()
+    assert nxt["p"] == 3 and "egg" not in nxt
+
+
+def test_page_knows_every_easter_egg() -> None:
+    page = vote_app.build_page("fa")
+    for egg in set(vote_app.EASTER_EGGS.values()):
+        assert f"  {egg}() {{" in page
+
+
 async def test_start_forgets_earlier_skips(client: TestClient) -> None:
     client.bot_data["widget_passed"] = {VOTER: {2}}  # type: ignore[attr-defined]
     body = await (await client.post("/api/start", headers=_auth())).json()
