@@ -18,6 +18,24 @@ Telegram bot for managing a weekly 6v6 volleyball group: peer-rated player skill
 4. Bot snapshots ratings + the poll's attendees, suggests balanced teams by exhaustively minimising the weighted sum of *squared* per-skill gaps (see [`docs/algorithm/`](docs/algorithm/README.md))
 5. Admin reviews, optionally swaps; if attendance later drifts the bot DMs the admin to fix it with `/change_player`; admin publishes teams to group chat
 
+## Rating card
+
+`/vote` sends one card per teammate: six rows of «skill ☆☆☆☆☆» made of inline
+buttons, then «ثبت (n از ۶)», «🤷 ندیدمش» and «⏭ رد کردن». A star tap redraws the
+same card; «ثبت» saves all six and turns the card into the next teammate. Every
+button carries the picks so far in its `callback_data`, so the card holds no state on
+the server. Code: `handlers/vote_card.py`; scoring goes through the widget's
+`apply_query`, so both cards record votes the same way.
+
+This card is what voters see while Telegram refuses widgets. Since 2026-11-13 every
+`sendWidget` from a general bot fails with `INPUT_MEDIA_WIDGET_NOT_ALLOWED`
+([tdlib/telegram-bot-api#947](https://github.com/tdlib/telegram-bot-api/issues/947)).
+After that refusal the bot skips widgets for six hours, then tries one again, so the
+widget below comes back by itself once Telegram allows it.
+
+`deploy.sh` copies the local `.env` over the VPS one, so keep `VOTE_WIDGET=true` in
+the local `.env` too.
+
 ## Rating widget (`VOTE_WIDGET`)
 
 With `VOTE_WIDGET=true`, `/vote` sends one star card per teammate instead of one

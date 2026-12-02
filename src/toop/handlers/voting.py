@@ -5,7 +5,7 @@ import sqlite3
 from collections.abc import Awaitable, Callable
 
 from telegram import (
-    InlineKeyboardButton,
+    CallbackQuery,
     InlineKeyboardMarkup,
     Update,
     User,
@@ -17,12 +17,17 @@ from telegram.ext import ContextTypes
 from toop.admin import require_admin
 from toop.config import settings
 from toop.contacts import get_contact, upsert_contact
-from toop.handlers.vote_widget import send_widget_card
-from toop.i18n import indicator_label, score_word, t
+from toop.handlers import vote_card
+from toop.handlers.vote_widget import (
+    _passed_players,
+    apply_query,
+    send_widget_card,
+    widgets_off,
+)
+from toop.i18n import t
 from toop.players import Player, sync_player_username
 from toop.sessions import get_active_session
 from toop.voting_queue import (
-    ScoreTarget,
     record_score,
     record_skip,
     select_next_score_target,
@@ -75,37 +80,6 @@ def _get_player(conn: sqlite3.Connection, telegram_id: int) -> Player | None:
     )
 
 
-def _format_prompt(target: ScoreTarget, player: Player) -> str:
-    return t("vote.prompt", name=player.display_name, label=indicator_label(target.indicator))
-
-
-def _prompt_keyboard(target: ScoreTarget, player: Player) -> InlineKeyboardMarkup:
-    code = INDICATOR_CODE[target.indicator]
-    # Five score buttons stacked best→worst (the scale word carries the meaning;
-    # the numeric score only travels in callback_data).
-    rows = [
-        [
-            InlineKeyboardButton(
-                score_word(score),
-                callback_data=f"{CALLBACK_PREFIX}s:{player.telegram_id}:{code}:{score}",
-            )
-        ]
-        for score in (5, 4, 3, 2, 1)
-    ]
-    rows.append(
-        [
-            InlineKeyboardButton(
-                t("vote.btn_dont_know"),
-                callback_data=f"{CALLBACK_PREFIX}dk:{player.telegram_id}:{code}",
-            ),
-            InlineKeyboardButton(
-                t("vote.btn_skip"), callback_data=f"{CALLBACK_PREFIX}sk:{player.telegram_id}"
-            ),
-        ]
-    )
-    return InlineKeyboardMarkup(rows)
-
-
 async def _send_card(
     context: ContextTypes.DEFAULT_TYPE,
     chat_id: int,
@@ -148,23 +122,61 @@ async def _show_no_prompts(
     chat_id: int,
     edit_message_id: int | None,
     current_is_photo: bool,
+    text: str | None = None,
 ) -> None:
     """Render the terminal 'nothing left to rate' state. Editing a photo card's
     text is impossible, so a photo card is deleted then replaced with text."""
+    text = t("vote.no_prompts") if text is None else text
     if edit_message_id is not None:
         if current_is_photo:
             await _safe_delete(context, chat_id, edit_message_id)
         else:
             try:
                 await context.bot.edit_message_text(
-                    chat_id=chat_id, message_id=edit_message_id, text=t("vote.no_prompts")
+                    chat_id=chat_id, message_id=edit_message_id, text=text
                 )
                 return
             except BadRequest as exc:
                 if _is_not_modified(exc):
                     return
                 logger.warning("failed to edit prompt message: %s", exc)
-    await context.bot.send_message(chat_id=chat_id, text=t("vote.no_prompts"))
+    await context.bot.send_message(chat_id=chat_id, text=text)
+
+
+async def _replace_card(
+    context: ContextTypes.DEFAULT_TYPE,
+    chat_id: int,
+    edit_message_id: int | None,
+    current_is_photo: bool,
+    text: str,
+    keyboard: InlineKeyboardMarkup,
+    photo_file_id: str | None,
+) -> None:
+    """Show a card for a (possibly different) teammate, in place of the card at
+    edit_message_id when there is one.
+
+    Telegram can't convert a message between text and photo types, and
+    edit_message_text errors on a photo message. When a photo is on either side
+    of the transition, the old card is deleted and a fresh one sent; text→text
+    still edits in place (the cheap path, no new message)."""
+    if edit_message_id is not None:
+        if current_is_photo or photo_file_id is not None:
+            await _safe_delete(context, chat_id, edit_message_id)
+        else:
+            try:
+                await context.bot.edit_message_text(
+                    chat_id=chat_id,
+                    message_id=edit_message_id,
+                    text=text,
+                    parse_mode=ParseMode.MARKDOWN,
+                    reply_markup=keyboard,
+                )
+                return
+            except BadRequest as exc:
+                if _is_not_modified(exc):
+                    return
+                logger.warning("failed to edit prompt message: %s", exc)
+    await _send_card(context, chat_id, text, keyboard, photo_file_id)
 
 
 async def _send_next_prompt(
@@ -193,38 +205,154 @@ async def _send_next_prompt(
         # "I'll ask again later as you all play together more", which reads wrong here.
         await context.bot.send_message(chat_id=chat_id, text=t("vote.target_missing"))
         return
-    text = _format_prompt(target, player)
-    keyboard = _prompt_keyboard(target, player)
-    # A fresh card is a widget when enabled; an advance from a button card keeps
-    # the button flow, since a message can't change into a widget.
-    if edit_message_id is None and settings.VOTE_WIDGET:
+    # A new card starts a new pass over the queue, so it forgets earlier ⏭s.
+    _passed_players(context, voter_id).clear()
+    text = vote_card.card_text(player.display_name, vote_card.EMPTY_PICKS)
+    keyboard = vote_card.card_keyboard(player.telegram_id, vote_card.EMPTY_PICKS)
+    # A fresh card is a widget when enabled and Telegram is not refusing them;
+    # an advance from a button card keeps the buttons, since a message can't
+    # change into a widget.
+    if edit_message_id is None and settings.VOTE_WIDGET and not widgets_off(context):
         context.application.create_task(
             _send_widget_or_card(context, chat_id, player, text, keyboard, on_forbidden)
         )
         return
-    incoming_is_photo = player.photo_file_id is not None
-    if edit_message_id is not None:
-        # Telegram can't convert a message between text and photo types, and
-        # edit_message_text errors on a photo message. When a photo is on either
-        # side of the transition, delete the old card and send a fresh one;
-        # text→text still edits in place (the cheap path, no new message).
-        if current_is_photo or incoming_is_photo:
-            await _safe_delete(context, chat_id, edit_message_id)
+    await _replace_card(
+        context,
+        chat_id,
+        edit_message_id,
+        current_is_photo,
+        text,
+        keyboard,
+        player.photo_file_id,
+    )
+
+
+def _player_photo(conn: sqlite3.Connection, telegram_id: int) -> str | None:
+    row = conn.execute(
+        "SELECT photo_file_id FROM players WHERE telegram_id=?", (telegram_id,)
+    ).fetchone()
+    return None if row is None else row["photo_file_id"]
+
+
+async def _show_card_state(
+    conn: sqlite3.Connection,
+    context: ContextTypes.DEFAULT_TYPE,
+    chat_id: int,
+    message_id: int,
+    current_is_photo: bool,
+    state: dict[str, object],
+) -> None:
+    """Turn the tapped card into what the widget flow says comes next: the next
+    teammate's card, or the end of the queue."""
+    if "e" in state:
+        text = None
+        if state["e"] == 2:
+            text = f"{t('vote.widget_end_skipped_title')}\n{t('vote.widget_end_skipped_body')}"
+        await _show_no_prompts(context, chat_id, message_id, current_is_photo, text)
+        return
+    player_id = int(str(state["p"]))
+    saved = state.get("d")
+    await _replace_card(
+        context,
+        chat_id,
+        message_id,
+        current_is_photo,
+        vote_card.card_text(
+            str(state["n"]), vote_card.EMPTY_PICKS, saved=None if saved is None else str(saved)
+        ),
+        vote_card.card_keyboard(player_id, vote_card.EMPTY_PICKS),
+        _player_photo(conn, player_id),
+    )
+
+
+async def _redraw_card(
+    context: ContextTypes.DEFAULT_TYPE,
+    chat_id: int,
+    message_id: int,
+    current_is_photo: bool,
+    text: str,
+    keyboard: InlineKeyboardMarkup,
+) -> None:
+    """Show new picks on the same card. A photo card carries its text as a caption."""
+    try:
+        if current_is_photo:
+            await context.bot.edit_message_caption(
+                chat_id=chat_id,
+                message_id=message_id,
+                caption=text,
+                parse_mode=ParseMode.MARKDOWN,
+                reply_markup=keyboard,
+            )
         else:
-            try:
-                await context.bot.edit_message_text(
-                    chat_id=chat_id,
-                    message_id=edit_message_id,
-                    text=text,
-                    parse_mode=ParseMode.MARKDOWN,
-                    reply_markup=keyboard,
-                )
+            await context.bot.edit_message_text(
+                chat_id=chat_id,
+                message_id=message_id,
+                text=text,
+                parse_mode=ParseMode.MARKDOWN,
+                reply_markup=keyboard,
+            )
+    except BadRequest as exc:
+        # A second tap on the star already shown changes nothing.
+        if not _is_not_modified(exc):
+            logger.warning("failed to redraw rating card: %s", exc)
+
+
+async def _handle_card_tap(
+    conn: sqlite3.Connection,
+    context: ContextTypes.DEFAULT_TYPE,
+    query: CallbackQuery,
+    parts: list[str],
+    current_is_photo: bool,
+) -> None:
+    """A tap on the star card (handlers/vote_card.py). Scoring goes through
+    the widget's apply_query, so both cards record votes the same way."""
+    action = parts[0]
+    if action == vote_card.LABEL:
+        await query.answer(t("vote.card_label_hint"))
+        return
+    try:
+        player_id = int(parts[1])
+    except (IndexError, ValueError):
+        await query.answer()
+        return
+    chat_id = query.message.chat.id
+    message_id = query.message.message_id
+    voter_id = query.from_user.id
+    if action in (vote_card.PICK, vote_card.SUBMIT):
+        picks = vote_card.parse_picks(parts[2]) if len(parts) > 2 else None
+        if picks is None:
+            await query.answer()
+            return
+        if action == vote_card.PICK:
+            player = _get_player(conn, player_id)
+            if player is None:
+                await query.answer()
                 return
-            except BadRequest as exc:
-                if _is_not_modified(exc):
-                    return
-                logger.warning("failed to edit prompt message: %s", exc)
-    await _send_card(context, chat_id, text, keyboard, player.photo_file_id)
+            await query.answer()
+            await _redraw_card(
+                context,
+                chat_id,
+                message_id,
+                current_is_photo,
+                vote_card.card_text(player.display_name, picks),
+                vote_card.card_keyboard(player_id, picks),
+            )
+            return
+        if not vote_card.is_complete(picks):
+            await query.answer(t("vote.card_incomplete"))
+            return
+        request, reply = f"1r:{player_id}:{picks}", t("vote.answer_recorded")
+    elif action == vote_card.DONT_KNOW:
+        request, reply = f"1k:{player_id}", t("vote.answer_dk")
+    else:
+        request, reply = f"1n:{player_id}", t("vote.answer_skip")
+    state = apply_query(conn, voter_id, request, _passed_players(context, voter_id))
+    if state is None:
+        await query.answer()
+        return
+    await query.answer(reply)
+    await _show_card_state(conn, context, chat_id, message_id, current_is_photo, state)
 
 
 async def _send_widget_or_card(
@@ -361,6 +489,9 @@ async def handle_vote_callback(update: Update, context: ContextTypes.DEFAULT_TYP
     payload = query.data.removeprefix(CALLBACK_PREFIX)
     parts = payload.split(":")
     action = parts[0]
+    if action in vote_card.CARD_ACTIONS:
+        await _handle_card_tap(conn, context, query, parts, current_is_photo)
+        return
     active = get_active_session(conn)
     session_id = active.id if active else None
 

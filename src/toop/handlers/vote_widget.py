@@ -47,6 +47,12 @@ MAX_NAME_CHARS = 64
 # give up waiting early and never follow a timeout with a second card.
 SEND_READ_TIMEOUT = 20.0
 EDIT_READ_TIMEOUT = 90.0
+# Since 2026-11-13 Telegram refuses every widget from a general bot with
+# INPUT_MEDIA_WIDGET_NOT_ALLOWED (tdlib/telegram-bot-api#947). After that
+# refusal the bot goes straight to the button card for a while, then tries a
+# widget again, so the star widget comes back by itself once Telegram allows it.
+WIDGET_RETRY_SECONDS = 6 * 60 * 60
+_WIDGETS_OFF_KEY = "widgets_off_until"
 
 # Request format v1: "1r:<player>:<six 1-5 digits>" submits, "1k:<player>" is
 # ندیدمش, "1n:<player>" moves on. <player> is negative for a ghost player
@@ -239,6 +245,12 @@ def apply_query(
     return next_state(conn, voter_id, player_id, require_other=True, passed=passed)
 
 
+def widgets_off(context: ContextTypes.DEFAULT_TYPE) -> bool:
+    """True while Telegram is known to refuse widgets from this bot."""
+    until = context.bot_data.get(_WIDGETS_OFF_KEY)
+    return until is not None and time.monotonic() < until
+
+
 async def send_widget_card(
     context: ContextTypes.DEFAULT_TYPE, chat_id: int, player_id: int, name: str, lang: str
 ) -> bool:
@@ -266,6 +278,8 @@ async def send_widget_card(
         return True
     except BadRequest as exc:
         logger.warning("sendWidget to %s refused, using button card: %s", chat_id, exc)
+        if "WIDGET_NOT_ALLOWED" in str(exc).upper():
+            context.bot_data[_WIDGETS_OFF_KEY] = time.monotonic() + WIDGET_RETRY_SECONDS
         return False
     return True
 

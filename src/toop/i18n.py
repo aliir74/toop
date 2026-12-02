@@ -160,7 +160,13 @@ def _fa() -> dict[str, str]:
             "👋 من توپ هستم. دکمه‌های حضوروغیاب را همین‌جا در گروه بزنید، "
             "و برای امتیازدهی به مهارت‌ها در پیوی /vote را بزنید."
         ),
-        "vote.prompt": "به *{name}* امتیاز بده — *{label}*",
+        "vote.card_prompt": "به *{name}* امتیاز بده",
+        "vote.card_hint": "برای هر مهارت ستاره بزن (۵ ستاره یعنی عالی)، بعد «ثبت» رو بزن.",
+        "vote.card_pick": "{label}: {word}",
+        "vote.card_submit": "✅ ثبت",
+        "vote.card_submit_progress": "ثبت ({done} از {total})",
+        "vote.card_incomplete": "اول به هر شش مهارت ستاره بده",
+        "vote.card_label_hint": "روی ستاره‌های همین ردیف بزن",
         "vote.btn_dont_know": "🤷 ندیدمش",
         "vote.btn_skip": "⏭ رد کردن",
         "vote.answer_skip": "رد شد ⏭",
@@ -555,7 +561,13 @@ def _en() -> dict[str, str]:
         "vote.start_group": (
             "👋 I'm توپ. Tap RSVP buttons here in the group, and DM me to /vote on player skills."
         ),
-        "vote.prompt": "Rate *{name}* — *{label}*",
+        "vote.card_prompt": "Rate *{name}*",
+        "vote.card_hint": "Tap the stars for each skill (5 stars = excellent), then Submit.",
+        "vote.card_pick": "{label}: {word}",
+        "vote.card_submit": "✅ Submit",
+        "vote.card_submit_progress": "Submit ({done}/{total})",
+        "vote.card_incomplete": "Rate all six skills first",
+        "vote.card_label_hint": "Tap the stars in this row",
         "vote.btn_dont_know": "🤷 Haven't seen",
         "vote.btn_skip": "⏭ Skip",
         "vote.answer_skip": "Skipped ⏭",
