@@ -76,9 +76,9 @@ def test_empty_card_has_a_row_of_five_stars_per_skill() -> None:
     for row, indicator in zip(rows, INDICATORS, strict=False):
         assert row[0] == (indicator_label_short(indicator, "en"), "v:cl")
         assert [text for text, _ in row[1:]] == [vc.STAR_OFF] * 5
-    assert rows[0][1][1] == "v:c:2:100000"
-    assert rows[0][5][1] == "v:c:2:500000"
-    assert rows[5][3][1] == "v:c:2:000003"
+    assert rows[0][1][1] == "v:c:2:000000:01"
+    assert rows[0][5][1] == "v:c:2:000000:05"
+    assert rows[5][3][1] == "v:c:2:000000:53"
     assert rows[6] == [(t("vote.card_submit_progress", "en", done=0, total=6), "v:cr:2:000000")]
     assert rows[7] == [
         (t("vote.btn_dont_know", "en"), "v:ck:2"),
@@ -86,11 +86,11 @@ def test_empty_card_has_a_row_of_five_stars_per_skill() -> None:
     ]
 
 
-def test_picked_stars_fill_and_the_buttons_carry_the_other_picks() -> None:
+def test_picked_stars_fill_and_each_button_carries_only_its_own_pick() -> None:
     rows = _buttons(vc.card_keyboard(2, "300000", "en"))
     assert [text for text, _ in rows[0][1:]] == [vc.STAR_ON] * 3 + [vc.STAR_OFF] * 2
-    # A tap on another skill keeps the attack pick.
-    assert rows[1][4][1] == "v:c:2:340000"
+    # Receive=4: the picks as drawn, then skill 1, score 4.
+    assert rows[1][4][1] == "v:c:2:300000:14"
     assert rows[6][0] == (t("vote.card_submit_progress", "en", done=1, total=6), "v:cr:2:300000")
 
 
@@ -153,7 +153,7 @@ async def test_vote_sends_the_star_card(conn: sqlite3.Connection) -> None:
 async def test_star_tap_redraws_the_same_card(conn: sqlite3.Connection) -> None:
     _seed(conn)
     ctx = _ctx(conn)
-    update = _tap("v:c:2:400000")
+    update = _tap("v:c:2:000000:04")
     await handle_vote_callback(update, ctx)
     update.callback_query.answer.assert_awaited_once_with()
     kwargs = ctx.bot.edit_message_text.await_args.kwargs
@@ -163,10 +163,42 @@ async def test_star_tap_redraws_the_same_card(conn: sqlite3.Connection) -> None:
     assert _scores(conn, 2) == {}  # nothing is saved before «Submit»
 
 
+async def test_quick_taps_on_a_stale_keyboard_keep_every_pick(conn: sqlite3.Connection) -> None:
+    """Two taps before Telegram redraws: both buttons carry the picks as first
+    drawn, and the second must not undo the first."""
+    _seed(conn)
+    ctx = _ctx(conn)
+    await handle_vote_callback(_tap("v:c:2:333333:05"), ctx)
+    await handle_vote_callback(_tap("v:c:2:333333:14"), ctx)
+    kwargs = ctx.bot.edit_message_text.await_args.kwargs
+    assert kwargs["reply_markup"].inline_keyboard[6][0].callback_data == "v:cr:2:543333"
+    # Submit from the stale keyboard too: memory wins over the button.
+    await handle_vote_callback(_tap("v:cr:2:333333"), ctx)
+    assert _scores(conn, 2) == dict(zip(INDICATORS, [5, 4, 3, 3, 3, 3], strict=True))
+    assert ctx.bot_data["card_picks"] == {}
+
+
+async def test_after_a_restart_the_button_picks_are_used(conn: sqlite3.Connection) -> None:
+    _seed(conn)
+    ctx = _ctx(conn)
+    await handle_vote_callback(_tap("v:cr:2:543215"), ctx)
+    assert _scores(conn, 2) == dict(zip(INDICATORS, [5, 4, 3, 2, 1, 5], strict=True))
+
+
+async def test_card_memory_ignores_picks_held_for_another_teammate(
+    conn: sqlite3.Connection,
+) -> None:
+    _seed(conn)
+    ctx = _ctx(conn)
+    ctx.bot_data["card_picks"] = {(VOTER, 50): (3, "555555")}
+    await handle_vote_callback(_tap("v:c:2:000000:04"), ctx)
+    assert ctx.bot_data["card_picks"][(VOTER, 50)] == (2, "400000")
+
+
 async def test_star_tap_on_a_photo_card_edits_the_caption(conn: sqlite3.Connection) -> None:
     _seed(conn)
     ctx = _ctx(conn)
-    await handle_vote_callback(_tap("v:c:2:400000", photo=True), ctx)
+    await handle_vote_callback(_tap("v:c:2:000000:04", photo=True), ctx)
     ctx.bot.edit_message_text.assert_not_awaited()
     assert "caption" in ctx.bot.edit_message_caption.await_args.kwargs
 
@@ -181,7 +213,7 @@ async def test_failed_redraw_never_sends_a_second_card(
     _seed(conn)
     ctx = _ctx(conn)
     ctx.bot.edit_message_text.side_effect = BadRequest(error)
-    await handle_vote_callback(_tap("v:c:2:400000"), ctx)
+    await handle_vote_callback(_tap("v:c:2:000000:04"), ctx)
     ctx.bot.send_message.assert_not_awaited()
     assert ("failed to redraw rating card" in caplog.text) is logged
 
@@ -189,13 +221,27 @@ async def test_failed_redraw_never_sends_a_second_card(
 async def test_star_tap_for_a_removed_player_does_nothing(conn: sqlite3.Connection) -> None:
     _seed(conn)
     ctx = _ctx(conn)
-    update = _tap("v:c:99:400000")
+    update = _tap("v:c:99:000000:04")
     await handle_vote_callback(update, ctx)
     update.callback_query.answer.assert_awaited_once_with()
     ctx.bot.edit_message_text.assert_not_awaited()
 
 
-@pytest.mark.parametrize("data", ["v:c:2", "v:c:2:9", "v:cr:2:12", "v:c:x:400000", "v:cn"])
+@pytest.mark.parametrize(
+    "data",
+    [
+        "v:c:2",
+        "v:c:2:9",
+        "v:cr:2:12",
+        "v:c:x:000000:04",
+        "v:cn",
+        "v:c:2:000000",
+        "v:c:2:000000:4",
+        "v:c:2:000000:64",
+        "v:c:2:000000:06",
+        "v:c:2:000000:0x",
+    ],
+)
 async def test_malformed_card_taps_are_ignored(conn: sqlite3.Connection, data: str) -> None:
     _seed(conn)
     ctx = _ctx(conn)

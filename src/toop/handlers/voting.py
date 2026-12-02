@@ -320,15 +320,24 @@ async def _handle_card_tap(
     message_id = query.message.message_id
     voter_id = query.from_user.id
     if action in (vote_card.PICK, vote_card.SUBMIT):
-        picks = vote_card.parse_picks(parts[2]) if len(parts) > 2 else None
-        if picks is None:
+        drawn = vote_card.parse_picks(parts[2]) if len(parts) > 2 else None
+        if drawn is None:
             await query.answer()
             return
+        cards = _card_picks(context)
+        key = (chat_id, message_id)
+        held = cards.get(key)
+        # The picks in memory win over the ones in the button: the keyboard on
+        # screen may predate taps Telegram has not redrawn yet.
+        picks = held[1] if held is not None and held[0] == player_id else drawn
         if action == vote_card.PICK:
+            pick = vote_card.parse_pick(parts[3]) if len(parts) > 3 else None
             player = _get_player(conn, player_id)
-            if player is None:
+            if pick is None or player is None:
                 await query.answer()
                 return
+            picks = vote_card.with_pick(picks, *pick)
+            cards[key] = (player_id, picks)
             await query.answer()
             await _redraw_card(
                 context,
@@ -351,8 +360,17 @@ async def _handle_card_tap(
     if state is None:
         await query.answer()
         return
+    # The card moves on to someone else (or ends), so its picks are done with.
+    _card_picks(context).pop((chat_id, message_id), None)
     await query.answer(reply)
     await _show_card_state(conn, context, chat_id, message_id, current_is_photo, state)
+
+
+def _card_picks(context: ContextTypes.DEFAULT_TYPE) -> dict[tuple[int, int], tuple[int, str]]:
+    """{(chat, message): (player, picks)} for star cards being filled in. In
+    memory: a restart forgets it, and the next tap falls back to the picks its
+    button carries. Updates are handled one at a time, so no lock is needed."""
+    return context.bot_data.setdefault("card_picks", {})
 
 
 async def _send_widget_or_card(

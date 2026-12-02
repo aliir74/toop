@@ -8,8 +8,11 @@ INPUT_MEDIA_WIDGET_NOT_ALLOWED), so this card is what voters see while widgets
 stay off. It keeps the widget's shape: rate the whole teammate on one card,
 submit once, and the same message turns into the next teammate.
 
-Every button carries the card's picks so far in its callback_data, so the card
-needs no server-side state and keeps working across a restart."""
+A star button carries the one pick it makes (skill and score), and the bot
+keeps each card's picks in memory (voting.py, _card_picks). A tap changes only
+its own skill, so quick taps on a keyboard Telegram has not redrawn yet never
+undo each other. Every button also carries the picks as drawn, which the card
+falls back to after a restart wipes the memory."""
 
 from __future__ import annotations
 
@@ -28,9 +31,9 @@ STAR_OFF = "☆"
 _PICKS_RE = re.compile(rf"[0-5]{{{len(INDICATORS)}}}")
 
 # callback_data actions, after the shared "v:" prefix. Each one stays far under
-# Telegram's 64-byte limit: "v:cr:-12345678901234567890:555555" is 33 bytes.
-PICK = "c"  # v:c:<player>:<picks>   a star tap; carries the picks it leads to
-SUBMIT = "cr"  # v:cr:<player>:<picks> saves all six
+# Telegram's 64-byte limit: "v:c:-12345678901234567890:555555:65" is 36 bytes.
+PICK = "c"  # v:c:<player>:<picks>:<skill><score>  a star tap; <picks> as drawn
+SUBMIT = "cr"  # v:cr:<player>:<picks>               saves all six; <picks> as drawn
 DONT_KNOW = "ck"  # v:ck:<player>          🤷 ندیدمش
 NEXT = "cn"  # v:cn:<player>           ⏭ رد کردن
 LABEL = "cl"  # v:cl                    a tap on a skill's name
@@ -44,11 +47,21 @@ def parse_picks(raw: str) -> str | None:
     return raw if _PICKS_RE.fullmatch(raw) else None
 
 
+def parse_pick(raw: str) -> tuple[int, int] | None:
+    """(skill index, score) from a star button's last field, or None."""
+    if len(raw) != 2 or not raw.isdigit():
+        return None
+    index, score = int(raw[0]), int(raw[1])
+    if index >= len(INDICATORS) or not 1 <= score <= 5:
+        return None
+    return index, score
+
+
 def is_complete(picks: str) -> bool:
     return UNSET not in picks
 
 
-def _with_pick(picks: str, index: int, score: int) -> str:
+def with_pick(picks: str, index: int, score: int) -> str:
     return f"{picks[:index]}{score}{picks[index + 1 :]}"
 
 
@@ -90,7 +103,7 @@ def card_keyboard(player_id: int, picks: str, lang: str | None = None) -> Inline
         row += [
             InlineKeyboardButton(
                 STAR_ON if score <= picked else STAR_OFF,
-                callback_data=f"v:{PICK}:{player_id}:{_with_pick(picks, index, score)}",
+                callback_data=f"v:{PICK}:{player_id}:{picks}:{index}{score}",
             )
             for score in range(1, 6)
         ]

@@ -22,9 +22,11 @@ Telegram bot for managing a weekly 6v6 volleyball group: peer-rated player skill
 
 `/vote` sends one card per teammate: six rows of «skill ☆☆☆☆☆» made of inline
 buttons, then «ثبت (n از ۶)», «🤷 ندیدمش» and «⏭ رد کردن». A star tap redraws the
-same card; «ثبت» saves all six and turns the card into the next teammate. Every
-button carries the picks so far in its `callback_data`, so the card holds no state on
-the server. Code: `handlers/vote_card.py`; scoring goes through the widget's
+same card; «ثبت» saves all six and turns the card into the next teammate. A star
+button carries only its own pick, and the bot keeps each card's picks in memory, so
+quick taps on a keyboard Telegram has not redrawn yet never undo each other. Each
+button also carries the picks as drawn, which the card falls back to after a
+restart. Code: `handlers/vote_card.py`; scoring goes through the widget's
 `apply_query`, so both cards record votes the same way.
 
 This card is what voters see while Telegram refuses widgets. Since 2026-11-13 every
