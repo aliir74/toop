@@ -6,7 +6,7 @@ import os
 import pytest
 from pydantic import ValidationError
 
-from toop.config import KNOWN_WEIGHT_KEYS, Settings, unknown_weight_keys
+from toop.config import KNOWN_WEIGHT_KEYS, Settings, settings, unknown_weight_keys
 from toop.rating import INDICATORS
 
 
@@ -213,3 +213,15 @@ def test_revote_nudge_min_pending_rejects_zero() -> None:
 def test_revote_nudge_cooldown_rejects_zero() -> None:
     with pytest.raises(ValidationError):
         Settings(_env_file=None, REVOTE_NUDGE_COOLDOWN_DAYS=0)
+
+
+def test_tests_start_from_code_defaults_not_the_local_env() -> None:
+    """conftest resets settings, so a developer's .env (production values) never
+    reaches a test and CI and laptops agree."""
+    # Plain locals: an assert on settings.X would print the whole Settings
+    # object, bot token included, when it fails.
+    group_chat_id, vote_widget = settings.GROUP_CHAT_ID, settings.VOTE_WIDGET
+    token_set = bool(settings.BOT_TOKEN)
+    assert group_chat_id == 0
+    assert vote_widget is False
+    assert token_set is False
