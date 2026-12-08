@@ -160,7 +160,7 @@ def _fa() -> dict[str, str]:
             "👋 من توپ هستم. دکمه‌های حضوروغیاب را همین‌جا در گروه بزنید، "
             "و برای امتیازدهی به مهارت‌ها در پیوی /vote را بزنید."
         ),
-        "vote.card_prompt": "به *{name}* امتیاز بده",
+        "vote.card_prompt": "به <b>{name}</b> امتیاز بده",
         "vote.card_hint": "برای هر مهارت ستاره بزن (۵ ستاره یعنی عالی)، بعد «ثبت» رو بزن.",
         "vote.card_pick": "{label}: {word}",
         "vote.card_submit": "✅ ثبت",
@@ -571,7 +571,7 @@ def _en() -> dict[str, str]:
         "vote.start_group": (
             "👋 I'm توپ. Tap RSVP buttons here in the group, and DM me to /vote on player skills."
         ),
-        "vote.card_prompt": "Rate *{name}*",
+        "vote.card_prompt": "Rate <b>{name}</b>",
         "vote.card_hint": "Tap the stars for each skill (5 stars = excellent), then Submit.",
         "vote.card_pick": "{label}: {word}",
         "vote.card_submit": "✅ Submit",

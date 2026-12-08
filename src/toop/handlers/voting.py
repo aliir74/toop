@@ -104,7 +104,7 @@ async def _send_card(
                 chat_id=chat_id,
                 photo=photo_file_id,
                 caption=text,
-                parse_mode=ParseMode.MARKDOWN,
+                parse_mode=ParseMode.HTML,
                 reply_markup=keyboard,
             )
             return
@@ -113,7 +113,7 @@ async def _send_card(
     await context.bot.send_message(
         chat_id=chat_id,
         text=text,
-        parse_mode=ParseMode.MARKDOWN,
+        parse_mode=ParseMode.HTML,
         reply_markup=keyboard,
     )
 
@@ -175,7 +175,7 @@ async def _replace_card(
                     chat_id=chat_id,
                     message_id=edit_message_id,
                     text=text,
-                    parse_mode=ParseMode.MARKDOWN,
+                    parse_mode=ParseMode.HTML,
                     reply_markup=keyboard,
                 )
                 return
@@ -325,7 +325,7 @@ async def _redraw_card(
                 chat_id=chat_id,
                 message_id=message_id,
                 caption=text,
-                parse_mode=ParseMode.MARKDOWN,
+                parse_mode=ParseMode.HTML,
                 reply_markup=keyboard,
             )
         else:
@@ -333,7 +333,7 @@ async def _redraw_card(
                 chat_id=chat_id,
                 message_id=message_id,
                 text=text,
-                parse_mode=ParseMode.MARKDOWN,
+                parse_mode=ParseMode.HTML,
                 reply_markup=keyboard,
             )
     except BadRequest as exc:
