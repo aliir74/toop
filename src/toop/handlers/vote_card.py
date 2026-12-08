@@ -17,6 +17,7 @@ falls back to after a restart wipes the memory."""
 from __future__ import annotations
 
 import re
+from html import escape
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
@@ -66,18 +67,22 @@ def with_pick(picks: str, index: int, score: int) -> str:
 
 
 def card_text(name: str, picks: str, *, saved: str | None = None, lang: str | None = None) -> str:
-    """The card's message text (Markdown). `saved` names the teammate just
-    submitted, so the next card confirms it in one line, as the widget did."""
+    """The card's message text, in Telegram HTML. `saved` names the teammate
+    just submitted, so the next card confirms it in one line, as the widget did.
+
+    Every inserted value is escaped: player names are free text, and Markdown
+    could not carry them (a `*` in a name broke the message, with no way to
+    escape it inside bold)."""
     lines = []
     if saved is not None:
-        lines += [t("vote.widget_saved", lang, name=saved), ""]
-    lines += [t("vote.card_prompt", lang, name=name), t("vote.card_hint", lang)]
+        lines += [t("vote.widget_saved", lang, name=escape(saved)), ""]
+    lines += [t("vote.card_prompt", lang, name=escape(name)), escape(t("vote.card_hint", lang))]
     picked = [
         t(
             "vote.card_pick",
             lang,
-            label=indicator_label_short(indicator, lang),
-            word=score_word(int(digit), lang),
+            label=escape(indicator_label_short(indicator, lang)),
+            word=escape(score_word(int(digit), lang)),
         )
         for indicator, digit in zip(INDICATORS, picks, strict=True)
         if digit != UNSET

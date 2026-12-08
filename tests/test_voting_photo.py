@@ -56,7 +56,7 @@ async def test_fresh_send_uses_photo_when_set(
     ctx.bot.send_photo.assert_awaited_once()
     kwargs = ctx.bot.send_photo.await_args.kwargs
     assert kwargs["photo"] == "FILEID"
-    assert kwargs["parse_mode"] == ParseMode.MARKDOWN
+    assert kwargs["parse_mode"] == ParseMode.HTML
     assert "Target" in kwargs["caption"]
     assert kwargs["reply_markup"] is not None
     ctx.bot.send_message.assert_not_awaited()

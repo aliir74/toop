@@ -129,6 +129,20 @@ def test_card_text_lists_each_pick_in_words() -> None:
     assert indicator_label_short("receive", "en") not in text
 
 
+def test_card_text_escapes_names_for_telegram_html() -> None:
+    text = vc.card_text("A*B_<i>&", vc.EMPTY_PICKS, saved="C_D*", lang="en")
+    assert "<b>A*B_&lt;i&gt;&amp;</b>" in text
+    assert t("vote.widget_saved", "en", name="C_D*") in text
+    assert "<i>" not in text
+
+
+async def test_cards_are_sent_as_html(conn: sqlite3.Connection) -> None:
+    _seed(conn)
+    ctx = _ctx(conn)
+    await _send_next_prompt(conn, ctx, chat_id=VOTER, voter_id=VOTER)
+    assert ctx.bot.send_message.await_args.kwargs["parse_mode"] == "HTML"
+
+
 def test_card_text_confirms_the_teammate_just_saved() -> None:
     text = vc.card_text("Carol", vc.EMPTY_PICKS, saved="Bob", lang="en")
     assert text.splitlines()[0] == t("vote.widget_saved", "en", name="Bob")
