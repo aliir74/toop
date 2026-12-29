@@ -60,3 +60,11 @@ async def test_admin_unset_rejects_all(monkeypatch: pytest.MonkeyPatch) -> None:
     update = _mock_update(user_id=1)
     await guarded(update, MagicMock())
     inner.assert_not_called()
+
+
+async def test_rejected_update_without_message_is_silent(admin_id: int) -> None:
+    inner = AsyncMock()
+    update = _mock_update(user_id=99)
+    update.effective_message = None
+    await require_admin(inner)(update, MagicMock())
+    inner.assert_not_called()

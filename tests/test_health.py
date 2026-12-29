@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import sqlite3
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -235,3 +235,9 @@ def test_format_health_fits_the_header_width(conn: sqlite3.Connection) -> None:
     header = lines[0]
     assert "Stale" in header
     assert all(len(line) <= len(header) for line in lines)
+
+
+def test_humanize_age_keeps_an_explicit_timezone() -> None:
+    zone = timezone(timedelta(hours=-3))
+    answered = datetime.now(UTC).astimezone(zone) - timedelta(hours=2, minutes=5)
+    assert _humanize_age(answered.isoformat()) == "2h ago"

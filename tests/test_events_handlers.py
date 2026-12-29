@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from telegram.error import BadRequest
 
 from toop.handlers.events import (
     EVPAUSEDUR_PREFIX,
@@ -154,3 +155,10 @@ async def test_resume_no_message_returns(conn: sqlite3.Connection) -> None:
     u.effective_user = MagicMock(id=42)
     u.effective_message = None
     await handle_resume_events(u, _ctx(conn))  # must not raise
+
+
+async def test_dur_callback_survives_an_uneditable_message(conn: sqlite3.Connection) -> None:
+    update = _callback_update("evpausedur:2w")
+    update.callback_query.edit_message_text.side_effect = BadRequest("message can't be edited")
+    await handle_pause_events_dur_callback(update, _ctx(conn))
+    assert events_are_paused(conn, datetime.now(UTC))

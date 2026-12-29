@@ -605,7 +605,7 @@ async def test_callback_dk_hides_player_from_every_later_prompt(
         submit = markup.inline_keyboard[6][0].callback_data
         data = submit.rsplit(":", 1)[0] + ":555555"
         await handle_vote_callback(_callback_update(1, data), ctx)
-    else:  # pragma: no cover - only trips if the queue never drains
+    else:
         raise AssertionError("queue never reached the no-prompts state")
     assert not any("Bob" in text for text in seen), (
         f"skipped player resurfaced under another skill: {seen}"
@@ -651,3 +651,34 @@ async def test_repeat_skip_on_finished_queue_sends_no_duplicate(conn: sqlite3.Co
     ctx.bot.edit_message_text = AsyncMock(side_effect=BadRequest("Message is not modified"))
     await handle_vote_callback(_callback_update(1, "v:sk:2"), ctx)
     ctx.bot.send_message.assert_not_awaited()
+
+
+async def test_blocked_dm_nudge_is_posted_without_a_job_queue(conn: sqlite3.Connection) -> None:
+    _seed(conn)
+    ctx = _ctx(conn)
+    ctx.job_queue = None
+    ctx.bot.send_message = AsyncMock(side_effect=[Forbidden("blocked"), MagicMock(message_id=7)])
+    await handle_vote_command(_group_update(user_id=1, username="alice"), ctx)
+    nudge = ctx.bot.send_message.await_args.kwargs
+    assert nudge["chat_id"] == -100123
+    assert nudge["text"].startswith("@alice ")
+
+
+async def test_start_dm_without_a_user_replies_and_stores_no_contact(
+    conn: sqlite3.Connection,
+) -> None:
+    update = _dm_update(user_id=1)
+    update.effective_user = None
+    await handle_start(update, _ctx(conn))
+    update.effective_message.reply_text.assert_awaited_once_with(START_DM)
+    assert conn.execute("SELECT COUNT(*) FROM contacts").fetchone()[0] == 0
+
+
+async def test_delete_message_job_rejects_malformed_data(conn: sqlite3.Connection) -> None:
+    from toop.handlers.voting import _delete_message_job
+
+    ctx = _ctx(conn)
+    ctx.job = MagicMock(data=("not-a-chat", 7))
+    with pytest.raises(TypeError, match="delete-message job data"):
+        await _delete_message_job(ctx)
+    ctx.bot.delete_message.assert_not_called()

@@ -8,6 +8,7 @@ from telegram import (
     CallbackQuery,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
+    MaybeInaccessibleMessage,
     Update,
     User,
     WebAppInfo,
@@ -346,6 +347,7 @@ async def _handle_card_tap(
     conn: sqlite3.Connection,
     context: ContextTypes.DEFAULT_TYPE,
     query: CallbackQuery,
+    message: MaybeInaccessibleMessage,
     parts: list[str],
     current_is_photo: bool,
 ) -> None:
@@ -360,8 +362,8 @@ async def _handle_card_tap(
     except (IndexError, ValueError):
         await query.answer()
         return
-    chat_id = query.message.chat.id
-    message_id = query.message.message_id
+    chat_id = message.chat.id
+    message_id = message.message_id
     voter_id = query.from_user.id
     cards = _card_picks(context)
     key = (chat_id, message_id)
@@ -476,9 +478,11 @@ async def _send_widget_or_card(
 async def _delete_message_job(context: ContextTypes.DEFAULT_TYPE) -> None:
     """Delete a previously posted transient message (scheduled via job_queue)."""
     job = context.job
-    if job is None or job.data is None:
+    if job is None or not isinstance(job.data, tuple):
         return
     chat_id, message_id = job.data
+    if not isinstance(chat_id, int) or not isinstance(message_id, int):
+        raise TypeError(f"unexpected delete-message job data: {job.data!r}")
     try:
         await context.bot.delete_message(chat_id=chat_id, message_id=message_id)
     except (BadRequest, Forbidden) as exc:
@@ -580,7 +584,7 @@ async def handle_vote_callback(update: Update, context: ContextTypes.DEFAULT_TYP
     parts = payload.split(":")
     action = parts[0]
     if action in vote_card.CARD_ACTIONS:
-        await _handle_card_tap(conn, context, query, parts, current_is_photo)
+        await _handle_card_tap(conn, context, query, query.message, parts, current_is_photo)
         return
     if action == BUTTONS_ACTION:
         # The launcher turns into the first button card. callback_data comes

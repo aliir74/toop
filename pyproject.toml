@@ -44,6 +44,9 @@ branch = true
 [tool.coverage.report]
 show_missing = true
 fail_under = 100
+# Replaces the default pattern list, so `pragma: no cover` cannot hide code.
+exclude_lines = []
+partial_branches = []
 
 [build-system]
 requires = ["hatchling"]

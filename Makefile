@@ -19,7 +19,8 @@ format:
 typecheck:
 	uv run ty check src/
 
-check: lint typecheck test
+check:
+	bash .github/check.sh
 
 run:
 	uv run python -m toop

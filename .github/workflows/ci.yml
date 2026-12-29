@@ -27,7 +27,7 @@ jobs:
         run: uv python install 3.12
 
       - name: Install deps
-        run: uv sync --extra dev
+        run: uv sync --locked --extra dev
 
       - name: Lint (ruff check)
         run: uv run ruff check src tests
@@ -39,5 +39,5 @@ jobs:
         run: uv run ty check src
 
       - name: Tests (pytest + 100% coverage)
-        # Fails the job if TOTAL line coverage < 100% (fail_under in pyproject [tool.coverage.report]).
+        # Fails the job if line or branch coverage < 100% (fail_under in pyproject [tool.coverage.report]).
         run: uv run pytest -v --cov=toop --cov-report=term-missing

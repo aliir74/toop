@@ -174,16 +174,11 @@ def _try_setter_swap(
     if not donors or not recipients:
         return team_a, team_b, False
 
-    best: tuple[float, int, int] | None = None
-    for d in donors:
-        for r in recipients:
-            impact = abs(composite[d] - composite[r])
-            if best is None or impact < best[0]:
-                best = (impact, d, r)
-    if best is None:  # pragma: no cover - defensive; loop above always sets best
-        return team_a, team_b, False
-
-    _, d, r = best
+    # min() keeps the first pair on a tie, so the choice stays deterministic.
+    d, r = min(
+        ((donor, recipient) for donor in donors for recipient in recipients),
+        key=lambda pair: abs(composite[pair[0]] - composite[pair[1]]),
+    )
     new_donor = [r if p == d else p for p in donor_team]
     new_recipient = [d if p == r else p for p in recipient_team]
     if donor_team is team_a:

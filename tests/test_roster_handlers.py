@@ -1289,3 +1289,14 @@ async def test_add_player_text_no_message_returns(conn: sqlite3.Connection) -> N
     ctx = _context(conn, args=[])
     ctx.user_data = {}
     await handle_add_player_text(update, ctx)  # silent
+
+
+async def test_add_pick_callback_without_user_data_still_prompts(
+    admin_settings: None, conn: sqlite3.Connection
+) -> None:
+    upsert_contact(conn, 555, username="newbie", display_name="New Person")
+    update, ctx = _callback_update("addpick:555"), _context(conn, args=[])
+    ctx.user_data = None
+    await handle_add_pick_callback(update, ctx)
+    text = update.callback_query.edit_message_text.await_args.args[0]
+    assert "New Person" in text
