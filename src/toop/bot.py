@@ -319,8 +319,8 @@ def main() -> None:
         settings.ADMIN_TELEGRAM_ID,
         settings.GROUP_CHAT_ID,
     )
-    app.run_polling(allowed_updates=ALLOWED_UPDATES)  # pragma: no cover
+    app.run_polling(allowed_updates=ALLOWED_UPDATES)
 
 
-if __name__ == "__main__":  # pragma: no cover
+if __name__ == "__main__":
     main()

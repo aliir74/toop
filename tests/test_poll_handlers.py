@@ -422,3 +422,19 @@ async def test_drift_send_error_is_swallowed(
     ctx.bot.send_message = AsyncMock(side_effect=TelegramError("down"))
     await _maybe_notify_drift(ctx, conn, sess.id)  # must not raise
     assert get_last_drift_signature(conn, sess.id) is not None
+
+
+async def test_drift_with_only_a_joiner_lists_no_dropped_players(
+    monkeypatch: pytest.MonkeyPatch, conn: sqlite3.Connection
+) -> None:
+    _admin_group(monkeypatch)
+    sess = open_session(conn, date(2026, 5, 18))
+    for i in (1, 2, 3):
+        add_player(conn, i, f"P{i}", f"p{i}")
+        upsert_rsvp(conn, sess.id, i, "yes")
+    _patch_snapshot(monkeypatch, [1], [2], [])
+    ctx = _bot_ctx(conn)
+    await _maybe_notify_drift(ctx, conn, sess.id)
+    text = ctx.bot.send_message.await_args.kwargs["text"]
+    assert "Added: P3" in text
+    assert "Dropped" not in text

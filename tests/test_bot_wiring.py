@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+import logging
+import runpy
+import sys
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 import toop.bot as bot
+from toop.config import settings
 
 
 @pytest.fixture
@@ -137,11 +142,41 @@ def test_registered_commands_match_the_command_list(patched_main: MagicMock) -> 
 
 
 def test_dunder_main_module_imports() -> None:
-    # Importing the module executes its top-level import line (line 1);
-    # the __main__ guard is excluded via pragma.
     import toop.__main__ as entry
 
     assert entry.main is bot.main
+
+
+def test_python_dash_m_toop_starts_the_bot(monkeypatch: pytest.MonkeyPatch) -> None:
+    started = MagicMock()
+    monkeypatch.setattr(bot, "main", started)
+    monkeypatch.delitem(sys.modules, "toop.__main__", raising=False)
+    runpy.run_module("toop", run_name="__main__")
+    started.assert_called_once_with()
+
+
+def test_python_dash_m_toop_bot_starts_polling(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Runs the real entry point; only Telegram's Application is replaced."""
+    monkeypatch.setattr(settings, "BOT_TOKEN", "123:token")
+    monkeypatch.setattr(settings, "ADMIN_TELEGRAM_ID", 42)
+    monkeypatch.setattr(settings, "GROUP_CHAT_ID", -100123)
+    monkeypatch.setattr(settings, "DATABASE_PATH", str(tmp_path / "toop.db"))
+    application = MagicMock()
+    chain = application.builder.return_value.token.return_value.post_init.return_value
+    app = chain.post_shutdown.return_value.build.return_value
+    app.bot_data = {}
+    monkeypatch.setattr("telegram.ext.Application", application)
+    # run_module executes a second copy; drop the imported one for its duration.
+    monkeypatch.delitem(sys.modules, "toop.bot")
+    try:
+        runpy.run_module("toop.bot", run_name="__main__")
+    finally:
+        logging.basicConfig(force=True, handlers=[logging.NullHandler()])
+        app.bot_data["conn"].close()
+    app.run_polling.assert_called_once_with(allowed_updates=bot.ALLOWED_UPDATES)
+    assert (tmp_path / "toop.db").exists()
 
 
 def test_widget_queries_are_requested_and_handled_in_their_own_group(

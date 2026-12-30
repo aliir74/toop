@@ -118,7 +118,7 @@ async def _safe_edit(
     the message is unchanged or too old to edit."""
     try:
         await query.edit_message_text(text, reply_markup=reply_markup)
-    except BadRequest as exc:  # pragma: no cover - only on stale/identical message
+    except BadRequest as exc:
         logger.warning("failed to edit message: %s", exc)
 
 
@@ -885,7 +885,7 @@ async def _rename_one_shot(
             await message.reply_text(t("roster.username_not_active", username=identifier))
             return
         old_name = rename_player(conn, player.telegram_id, new_name)
-        if old_name is None:  # pragma: no cover - racey soft-delete between lookup and update
+        if old_name is None:
             await message.reply_text(t("roster.username_not_active", username=identifier))
             return
     await message.reply_text(t("roster.renamed", old=old_name, new=new_name))
@@ -1054,7 +1054,7 @@ async def handle_set_photo_photo(update: Update, context: ContextTypes.DEFAULT_T
         tg_file = await context.bot.get_file(file_id)
         raw = bytes(await tg_file.download_as_bytearray())
         save_photo_bytes(telegram_id, raw)
-    except (BadRequest, Forbidden, TimedOut) as exc:  # pragma: no cover - network edge
+    except (BadRequest, Forbidden, TimedOut) as exc:
         logger.warning("photo backup failed for %s: %s", telegram_id, exc)
     name = set_player_photo(_conn(context), telegram_id, file_id)
     context.user_data.pop(PENDING_SET_PHOTO_KEY, None)

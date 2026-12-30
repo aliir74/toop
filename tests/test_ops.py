@@ -125,3 +125,12 @@ async def test_backup_db_returns_without_message(conn: sqlite3.Connection) -> No
     u.effective_user = MagicMock(id=42)
     u.effective_message = None
     await handle_backup_db(u, _ctx(conn))
+
+
+async def test_version_without_start_time_shows_unknown_uptime(conn: sqlite3.Connection) -> None:
+    update = _admin_update()
+    ctx = _ctx(conn)
+    del ctx.bot_data["started_at"]
+    await handle_version(update, ctx)
+    reply = update.effective_message.reply_text.await_args.args[0]
+    assert "?" in reply

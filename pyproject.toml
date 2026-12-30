@@ -39,21 +39,14 @@ addopts = "--cov=toop --cov-report=term-missing"
 
 [tool.coverage.run]
 source = ["toop"]
-branch = false
+branch = true
 
 [tool.coverage.report]
 show_missing = true
 fail_under = 100
-
-[tool.ty.src]
-# Type-check pure logic modules. Handler/wiring files are excluded because
-# python-telegram-bot's CommandHandler signatures don't compose cleanly with
-# `async def handler() -> None` (ty reports Awaitable[None] vs Coroutine[...]).
-# Those modules are exercised by integration tests instead.
-exclude = [
-    "src/toop/bot.py",
-    "src/toop/handlers/**",
-]
+# Replaces the default pattern list, so `pragma: no cover` cannot hide code.
+exclude_lines = []
+partial_branches = []
 
 [build-system]
 requires = ["hatchling"]

@@ -11,6 +11,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from aiohttp import ClientSession
 from aiohttp.test_utils import TestClient, TestServer
 from PIL import Image
 from telegram.error import BadRequest
@@ -422,3 +423,15 @@ async def test_bot_serves_the_app_only_when_it_is_set_up(
     await bot._stop_vote_app(app)
     runner.cleanup.assert_awaited_once()
     assert bot.VOTE_APP_RUNNER not in app.bot_data
+
+
+async def test_start_server_serves_the_page_on_a_local_port(conn: sqlite3.Connection) -> None:
+    app = vote_app.build_app(conn, TOKEN, "en", {"conn": conn})
+    runner = await vote_app.start_server(app, "127.0.0.1", 0)
+    try:
+        host, port = runner.addresses[0]
+        async with ClientSession() as session, session.get(f"http://{host}:{port}/") as response:
+            assert response.status == 200
+            assert response.content_type == "text/html"
+    finally:
+        await runner.cleanup()

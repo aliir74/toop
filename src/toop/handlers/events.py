@@ -52,7 +52,7 @@ async def _safe_edit(query: CallbackQuery, text: str) -> None:
     the message is unchanged or too old to edit."""
     try:
         await query.edit_message_text(text)
-    except BadRequest as exc:  # pragma: no cover - only on stale/identical message
+    except BadRequest as exc:
         logger.warning("failed to edit message: %s", exc)
 
 

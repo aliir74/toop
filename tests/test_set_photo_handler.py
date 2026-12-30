@@ -321,3 +321,14 @@ async def test_unset_photo_callback_clears_and_deletes_backup(
     assert list_active_players(conn)[0].photo_file_id is None
     assert not photos.photo_path(111).exists()
     assert "H P" in update.callback_query.edit_message_text.await_args.args[0]
+
+
+async def test_set_photo_callback_without_user_data_still_prompts(
+    admin_settings: None, conn: sqlite3.Connection
+) -> None:
+    add_player(conn, 111, "Alice", "alice")
+    update, ctx = _callback_update("setphoto:111"), _ctx(conn)
+    ctx.user_data = None
+    await handle_set_photo_callback(update, ctx)
+    text = update.callback_query.edit_message_text.await_args.args[0]
+    assert text == t("setphoto.send_now", "en", name="Alice")

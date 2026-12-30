@@ -277,9 +277,7 @@ def build_app(
     return app
 
 
-async def start_server(
-    app: web.Application, host: str, port: int
-) -> web.AppRunner:  # pragma: no cover - binds a real socket; the bot wires it in
+async def start_server(app: web.Application, host: str, port: int) -> web.AppRunner:
     runner = web.AppRunner(app, access_log=None)
     await runner.setup()
     await web.TCPSite(runner, host, port).start()

@@ -94,3 +94,22 @@ def test_only_yes_rsvps_considered(conn: sqlite3.Connection) -> None:
     upsert_rsvp(conn, sess.id, 3, "maybe")
     res = select_attendees(conn, sess.id, max_attendees=14)
     assert res.selected == [1]
+
+
+def test_attendance_of_players_not_contesting_is_ignored(conn: sqlite3.Connection) -> None:
+    """History of a locked-in player or a non-RSVP must not affect the queue."""
+    _seed_players(conn, 5)
+    past = open_session(conn, date.today() - timedelta(days=7))
+    conn.executemany(
+        "INSERT INTO attendance (session_id, telegram_id, was_attendee) VALUES (?, ?, 1)",
+        [(past.id, 1), (past.id, 2), (past.id, 5)],
+    )
+    conn.commit()
+    close_session(conn)
+    sess = open_session(conn, date.today())
+    for p in range(1, 5):
+        upsert_rsvp(conn, sess.id, p, "yes")
+    lock_in_player(conn, sess.id, 1)
+    res = select_attendees(conn, sess.id, max_attendees=3)
+    assert res.selected == [1, 3, 4]
+    assert res.cut == [2]

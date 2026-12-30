@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from telegram.constants import ChatType
+from telegram.error import BadRequest
 
 from toop.handlers.roster import (
     PENDING_RENAME_KEY,
@@ -15,7 +16,13 @@ from toop.handlers.roster import (
     handle_rename_text,
 )
 from toop.i18n import t
-from toop.players import add_player, list_active_players, soft_remove_player
+from toop.players import (
+    Player,
+    add_player,
+    get_player_by_username,
+    list_active_players,
+    soft_remove_player,
+)
 
 
 @pytest.fixture
@@ -300,3 +307,43 @@ async def test_rename_one_shot_bad_usage(admin_settings: None, conn: sqlite3.Con
     update = _admin_update('/rename "Unclosed')
     await handle_rename(update, _ctx(conn))
     assert update.effective_message.reply_text.await_args.args[0].startswith("Usage:")
+
+
+async def test_rename_callback_survives_an_uneditable_message(
+    admin_settings: None, conn: sqlite3.Connection
+) -> None:
+    add_player(conn, 111, "Alice", "alice")
+    update, ctx = _callback_update("rename:111"), _ctx(conn)
+    update.callback_query.edit_message_text.side_effect = BadRequest("message can't be edited")
+    await handle_rename_callback(update, ctx)
+    assert ctx.user_data[PENDING_RENAME_KEY] == 111
+
+
+async def test_rename_callback_without_user_data_still_prompts(
+    admin_settings: None, conn: sqlite3.Connection
+) -> None:
+    add_player(conn, 111, "Alice", "alice")
+    update, ctx = _callback_update("rename:111"), _ctx(conn)
+    ctx.user_data = None
+    await handle_rename_callback(update, ctx)
+    text = update.callback_query.edit_message_text.await_args.args[0]
+    assert text == t("roster.send_new_name", "en", name="Alice")
+
+
+async def test_rename_reports_a_player_removed_after_the_lookup(
+    admin_settings: None, conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    add_player(conn, 111, "Alice", "alice")
+
+    def lookup_then_remove(db: sqlite3.Connection, username: str) -> Player | None:
+        player = get_player_by_username(db, username)
+        soft_remove_player(db, 111)
+        return player
+
+    monkeypatch.setattr("toop.handlers.roster.get_player_by_username", lookup_then_remove)
+    update = _admin_update('/rename @alice "New Name"')
+    await handle_rename(update, _ctx(conn))
+    reply = update.effective_message.reply_text.await_args.args[0]
+    assert reply == t("roster.username_not_active", "en", username="alice")
+    row = conn.execute("SELECT display_name FROM players WHERE telegram_id=111").fetchone()
+    assert row["display_name"] == "Alice"
